@@ -2,6 +2,7 @@
 """Build a private FA608PM USB directory. No disk, NVRAM or firmware access."""
 import argparse
 import hashlib
+import http.client
 import io
 import json
 from pathlib import Path, PurePosixPath
@@ -45,18 +46,33 @@ def safe(root, rel):
     return target
 
 
+def read_plist(path):
+    data = path.read_bytes()
+    try:
+        return plistlib.loads(data)
+    except Exception:
+        # XML and binary plist parsers can include private field values in errors.
+        raise CheckError('Invalid plist. Check the XML or binary plist format.') from None
+
+
 def load_identity(cfg):
-    g = cfg['PlatformInfo']['Generic']
+    try:
+        g = cfg['PlatformInfo']['Generic']
+    except (KeyError, TypeError):
+        raise CheckError('Missing PlatformInfo / Generic in the supplied plist') from None
+    require(isinstance(g, dict), 'PlatformInfo / Generic must be a dictionary')
+    for key in ('SystemProductName',) + KEYS:
+        require(key in g, 'Missing PlatformInfo / Generic / ' + key)
     require(g['SystemProductName'] == 'MacBookPro16,2', 'Expected MacBookPro16,2')
     for k, size in [('SystemSerialNumber', 12), ('MLB', 17)]:
         text = g[k]
         require(isinstance(text, str) and len(text) == size and len(set(text)) > 2
                 and re.fullmatch('[A-Z0-9]+', text), 'Fill in your own ' + k)
-    try:
-        ident = uuid.UUID(str(g['SystemUUID']))
-    except (ValueError, AttributeError):
-        raise CheckError('Fill in SystemUUID') from None
-    require(0 < ident.int < 2**128-1 and len(str(g['SystemUUID'])) == 36,
+    value = g['SystemUUID']
+    require(isinstance(value, str) and re.fullmatch(
+        r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', value),
+        'SystemUUID must use the 8-4-4-4-12 hexadecimal format')
+    require(0 < uuid.UUID(value).int < 2**128-1,
             'Fill in a valid SystemUUID')
     rom = g['ROM']
     require(type(rom) is bytes and len(rom) == 6 and any(rom) and rom != b'\xff'*6,
@@ -65,7 +81,7 @@ def load_identity(cfg):
 
 
 def original():
-    cfg = plistlib.loads((TEMPLATE / CONFIG).read_bytes())
+    cfg = read_plist(TEMPLATE / CONFIG)
     require(not cfg['Misc']['Entries'] and not any(
         cfg['PlatformInfo']['Generic'][key] for key in KEYS[:3])
         and cfg['PlatformInfo']['Generic']['ROM'] == bytes(6),
@@ -86,7 +102,7 @@ def inspect(root, lock, need_identity):
     for name, h in lock['files'].items():
         if name != CONFIG:
             require(sha(safe(root, name).read_bytes()) == h, 'Mismatch: ' + name)
-    cfg = plistlib.loads((root / CONFIG).read_bytes())
+    cfg = read_plist(root / CONFIG)
     ident = load_identity(cfg) if need_identity else None
     found = [m for m in MODES if configure(original(), m, ident) == cfg]
     require(len(found) == 1, 'Unexpected config edits. Compare your private copy with the template.')
@@ -95,7 +111,7 @@ def inspect(root, lock, need_identity):
         if not x['Enabled']:
             continue
         bundle = safe(root / 'OC/Kexts', x['BundlePath'])
-        info = plistlib.loads(safe(bundle, x['PlistPath']).read_bytes())
+        info = read_plist(safe(bundle, x['PlistPath']))
         key = info['CFBundleIdentifier']
         require(key not in ids, 'Duplicate kext: ' + key)
         ids.add(key)
@@ -115,7 +131,11 @@ def get_archive(entry, cache, offline):
     if cache:
         p = safe(cache, entry['name'])
         if p.is_file():
-            return p.read_bytes()
+            data = p.read_bytes()
+            require(sha(data) == entry['sha256'],
+                    'Cached archive SHA-256 mismatch: ' + entry['name'] +
+                    '. Replace it with the exact archive from sources.json or retry online without --cache.')
+            return data
     require(not offline, 'Offline archive missing: ' + entry['name'])
     url = entry['url']
     u = urllib.parse.urlsplit(url)
@@ -129,11 +149,15 @@ def get_archive(entry, cache, offline):
                 require(res.geturl().startswith('https://'), 'HTTPS required')
                 data = res.read(40 * 1024 * 1024)
             require(len(data) < 40 * 1024 * 1024, 'Archive too large')
-            return data
-        except OSError:
+            # A short response can end without raising IncompleteRead.
+            if sha(data) == entry['sha256']:
+                return data
+            if attempt == 2:
+                raise CheckError('Downloaded archive SHA-256 mismatch: ' + entry['name'])
+        except (OSError, http.client.HTTPException):
             if attempt == 2:
                 raise CheckError('Download failed. See sources.json for ' + entry['name']) from None
-            time.sleep(2 + attempt)
+        time.sleep(2 + attempt)
 
 
 def adjust(name, data):
@@ -170,7 +194,6 @@ def assemble(args, lock):
         if not missing:
             continue
         data = get_archive(entry, args.cache, args.offline)
-        require(sha(data) == entry['sha256'], 'Archive SHA-256 mismatch: ' + entry['name'])
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for name in missing:
                 member = entry['members'][name]
@@ -180,7 +203,7 @@ def assemble(args, lock):
                 files[name] = blob
     require(files.keys() == lock['files'].keys(), 'Incomplete dependency list')
     # Read identity locally only after the last network request. Never print values.
-    ident = load_identity(plistlib.loads(args.identity.read_bytes())) if args.identity else None
+    ident = load_identity(read_plist(args.identity)) if args.identity else None
     files[CONFIG] = plistlib.dumps(configure(original(), args.mode, ident), sort_keys=False)
     with tempfile.TemporaryDirectory(prefix='.fa608pm-', dir=out.parent) as tmp:
         stage = Path(tmp) / 'package'

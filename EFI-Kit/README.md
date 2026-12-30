@@ -1,6 +1,6 @@
 # FA608PM 同机型使用说明
 
-[下载 EFI 套件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r1/FA608PM-EFI-1.0.9.zip) · [发行页与校验文件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r1) · [组件来源与许可](ORIGINS.md)
+[下载一键版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r2/FA608PM-OneClick.zip) · [一键版说明](OneClick/) · [发行页与校验文件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r2) · [组件来源与许可](ORIGINS.md)
 
 **适合已有 macOS 和可用回退入口、想用 U 盘测试这套配置的 FA608PM 用户。** 先接上外屏和 USB 鼠标，保留原机能启动的 EFI。仓库里的 `EFI` 还缺少本地补全的文件和四项机器身份。请先按下面的步骤生成私人副本。
 
@@ -17,7 +17,13 @@
 
 这是从实机的 `EFI/OC` 整理出的 **OpenCore 1.0.9 DEBUG** 配置。安全相关设置也沿用了原机，包括 `SecureBootModel=Disabled`、`csr-active-config=430A0000` 和放宽 AMFI 检查的启动参数。这些设置会降低部分系统保护，使用前请评估风险。它们与电脑固件中的 Secure Boot 开关是不同设置。参见 [OpenCore 配置说明](https://github.com/acidanthera/OpenCorePkg/blob/6d8490d3236ad27d5b39063e0ebb55a79272d7a4/Docs/Configuration.tex)和 [Apple 对系统完整性保护的说明](https://support.apple.com/102149)。
 
-## 2. 在工作目录生成副本
+## 2. 生成副本
+
+**新机器推荐双击生成。** 完整解压一键版到单独的私人目录。Windows 双击 `Windows-一键生成.cmd`，macOS 双击 `macOS-一键生成.command`。首次需要联网，程序会补全、生成三码和 ROM、回读文件，并自动运行两次 `ocvalidate`。这条路径无需安装 Python，完成后直接按[一键版说明](OneClick/)试启动。外屏和双屏配置都已生成，不必重复第 3、4 节的编辑和命令。
+
+### 手动版与已有身份迁移
+
+以下命令对应[手动版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r1/FA608PM-EFI-1.0.9.zip)或[本版仓库源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/archive/refs/tags/efi-1.0.9-r2.zip)。本版源码含改进的下载重试、UUID 校验和隐私报错处理。
 
 解压后进入能同时看到 `EFI` 和 `EFI-Kit` 的目录。使用 Python 3.9 或更高版本，无需安装第三方包、管理员权限或挂载系统分区。请在普通文件夹中运行。工具只生成一个新目录，不会写入现有 EFI、NVRAM、BCD 或启动顺序。
 
@@ -45,7 +51,7 @@ py -3 .\EFI-Kit\prepare.py --mode external --identity ..\MyBackup\EFI\OC\config.
 
 不联网时，可加 `--offline --donor ../MyBackup/EFI` 复用自己 EFI 中哈希完全一致的依赖，或使用 `--offline --cache ../Archives` 从本地归档补全。归档文件名以 `sources.json` 的 `name` 为准。`--donor` 只读取所需组件，不导入身份。离线缺文件或校验失败时会停止，不会产生半成品 EFI。
 
-## 3. 填自己的三码和 ROM
+## 3. 手动版填写自己的三码和 ROM
 
 只编辑**新生成的** `FA608PM-USB/EFI/OC/config.plist`。可使用 [ProperTree](https://github.com/corpnewt/ProperTree) 打开 `PlatformInfo → Generic`。保留 `SystemProductName = MacBookPro16,2`。已有可用配置时沿用这台机器原有的值。首次配置可用 [GenSMBIOS](https://github.com/corpnewt/GenSMBIOS) 按该机型生成，字段映射参见 [Dortania PlatformInfo](https://dortania.github.io/OpenCore-Install-Guide/AMD/zen.html#platforminfo)。
 
@@ -58,7 +64,7 @@ py -3 .\EFI-Kit\prepare.py --mode external --identity ..\MyBackup\EFI\OC\config.
 
 不要沿用空值、全零 ROM 或其他人的身份。不要把填好的目录、配置截图或启动日志公开上传。只改这四项即可，无需执行 OC Snapshot 或重新排序驱动。
 
-## 4. 校验和试启动
+## 4. 手动版校验和试启动
 
 在第 2 步的工作目录运行校验。Windows 示例使用对应 [OpenCore 1.0.9 DEBUG 压缩包](https://github.com/dortania/build-repo/releases/download/OpenCorePkg-6d8490d/OpenCore-1.0.9-DEBUG.zip) 内的 `Utilities/ocvalidate/ocvalidate.exe`，假定已把该压缩包解压到上一级的 `OpenCore` 目录。
 

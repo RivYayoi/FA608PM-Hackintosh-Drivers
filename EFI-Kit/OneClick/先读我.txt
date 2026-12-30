@@ -1,0 +1,33 @@
+FA608PM  |  OpenCore 1.0.9  |  一键生成私人 EFI
+
+1. 先核对机型
+   天选 6 Pro FA608PM、Ryzen 9 8940HX（16 核）、RTX 5060 Laptop + Radeon 610M。
+   使用环境为 macOS 26.7.5（25G450）、Darwin 25.6.0。其他机型请勿直接套用。
+   这套配置放宽了部分系统保护。请先备份可用引导，并准备外屏和 USB 鼠标。
+   已有 Apple 服务身份时，先看下方完整说明中的旧身份迁移步骤。
+
+2. 完整解压，在本机独立的私人目录里双击一个脚本
+   Windows x64    Windows-一键生成.cmd
+   macOS x86_64   macOS-一键生成.command
+   保持 Kit 文件夹与脚本在一起。首次需要访问 GitHub，无需 Python 或管理员权限。
+   程序未签名。如系统拦截，请先核对发布来源及 SHA-256，请勿关闭系统防护。
+
+3. 等待两份校验通过。工具会打开同级的 FA608PM-USB 文件夹
+   EFI           首次测试用这份，先接外屏，建议 1920 × 1080、60 Hz。
+   Hybrid/EFI    已装配套系统显卡驱动和辅助内核集合后，再试双屏镜像。
+   仅复制其中一个完整的 EFI 文件夹到备用 U 盘的 FAT32 引导分区根目录。
+   应看到 EFI/BOOT/BOOTx64.efi 与 EFI/OC/config.plist，避免多套一层 EFI。
+   开机按 Esc，选择 U 盘的 UEFI 入口。OpenCore 倒计时 30 秒。
+   本工具不制作系统安装盘，不写入引导分区，不改变启动顺序。
+
+注意隐私
+   两份 EFI 使用同一套本地生成的三码和 ROM，不能公开或交给其他电脑。
+   保留完整输出，重复运行会沿用身份并另存为带编号的目录。不同机器用不同的空目录。
+   新身份未向 Apple 查询，不保证未被使用。不要上传生成的目录、配置或敏感截图。
+
+完整说明与旧身份迁移
+https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/tree/efi-1.0.9-r2/EFI-Kit/OneClick
+驱动源码和校验文件
+https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r2
+许可见 Kit/Licenses。本套件含限非商业用途的工具。
+Required Notice: Copyright (c) 2026 NullMoth Systems (https://nullmothsystems.com)

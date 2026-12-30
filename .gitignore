@@ -1,0 +1,12 @@
+# Private generated configurations and local build products
+FA608PM-USB/
+FA608PM-USB-*/
+.fa608pm-*/
+EFI-Kit/OneClick/Kit/
+EFI-Kit/OneClick/build/
+EFI-Kit/OneClick/OpenCore-1.0.9-DEBUG.zip
+EFI-Kit/OneClick/FA608PM.exe
+EFI-Kit/OneClick/FA608PM-macOS
+FA608PM-OneClick/
+FA608PM-OneClick.zip
+__pycache__/

@@ -1,8 +1,18 @@
 # ASUS FA608PM 黑苹果 EFI 与驱动修复
 
-**[下载脱敏 EFI 套件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r1/FA608PM-EFI-1.0.9.zip) · [同机型使用说明](EFI-Kit/README.md) · [查看配置](EFI/OC/config.plist)**
+**[下载一键版 ZIP（Windows / macOS）](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r2/FA608PM-OneClick.zip) · [双击说明和常见问题](EFI-Kit/OneClick/) · [硬件与系统要求](EFI-Kit/README.md) · [查看配置](EFI/OC/config.plist)**
 
-OpenCore 1.0.9 DEBUG，保留 30 秒倒计时。先用 `EFI-Kit/prepare.py` 在本地补全组件，填写自己的三码和 ROM，再用备用 U 盘试启动。仓库中的 `EFI/` 是脱敏模板，不能直接覆盖内置 EFI。双屏还依赖 macOS 中已安装的图形驱动。
+### 第一次生成 EFI
+
+1. 核对下方机型和系统版本，将 `FA608PM-OneClick.zip` 完整解压到本机独立的私人目录。**无需安装 Python**。已经使用 Apple 服务的机器请先看[旧身份迁移](EFI-Kit/OneClick/#已有自己的三码怎么办)。
+2. Windows 双击 **`Windows-一键生成.cmd`**，macOS 双击 **`macOS-一键生成.command`**。首次联网补全组件，在本机生成三码和 ROM，分别校验两份配置。
+3. 生成成功后，先将 **`FA608PM-USB/EFI`** 复制到备用 U 盘的 FAT32 引导分区根目录。接好外屏和 USB 鼠标，开机按 **Esc** 选 U 盘。OpenCore 1.0.9 DEBUG 保留 30 秒倒计时。
+
+双屏版 `FA608PM-USB/Hybrid/EFI` 需要已安装的[配套显卡驱动](Display/)。脚本只在本地生成目录，不改内置引导。仓库 `EFI/` 是空白模板，**生成后的 EFI 含私人身份，请勿上传**。配置沿用原机放宽的系统保护设置，使用前先备份。
+
+[一键版校验值与源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r2) · [手动版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r1/FA608PM-EFI-1.0.9.zip)
+
+## 实机环境
 
 这份仓库记录华硕天选 6 Pro（FA608PM）上实际使用的两项修复，**RTL8852CE 无线联网**和 **RTX 5060 Laptop 搭配 Radeon 610M 的双屏镜像**。有线网卡单独打包。每个下载包都有文件清单、校验值和对应源码或补丁。
 
