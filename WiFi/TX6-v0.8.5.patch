@@ -1,0 +1,567 @@
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -370,11 +370,11 @@
+ HOST_LOGS      := hosttest_00 hosttest_fakechip
+ else
+ HOST_RUNS      := "00:hosttest_00" "ff:hosttest_ff"
+-HOST_FAKE_RUNS := "00 ok:hosttest_fakechip" "00 wide c852:hosttest_wide_8852ce" \
++HOST_FAKE_RUNS := "00 ok:hosttest_fakechip" "00 ok c852:hosttest_tx6" "00 wide c852:hosttest_wide_8852ce" \
+                   "00 wide c852 eht:hosttest_wide_eht"
+ HOST_CHIP_IDS  := $(OTHER_CHIP_IDS)
+ HOST_SAE       := yes
+-HOST_LOGS      := hosttest_00 hosttest_ff hosttest_fakechip \
++HOST_LOGS      := hosttest_00 hosttest_ff hosttest_fakechip hosttest_tx6 \
+                   hosttest_wide_8852ce hosttest_wide_eht sae_test_kernel
+ endif
+ 
+diff --git a/src/kext/Info.plist b/src/kext/Info.plist
+--- a/src/kext/Info.plist
++++ b/src/kext/Info.plist
+@@ -32,8 +32,12 @@
+ 			<string>AirPort_RTW89</string>
+ 			<key>IOMatchCategory</key>
+ 			<string>AirPort_RTW89</string>
+-			<key>IOPCIMatch</key>
+-			<string>0xb85110ec 0x885210ec 0xa85a10ec 0xb85210ec 0xb85b10ec 0xb52010ec 0xc85210ec 0x892210ec 0x892b10ec 0x892d10ec 0x882d10ec 0x895d10ec</string>
++			<key>IOPCIPrimaryMatch</key>
++			<string>0xc85210ec</string>
++			<key>IOPCISecondaryMatch</key>
++			<string>0xe110105b</string>
++			<key>IOPCIClassMatch</key>
++			<string>0x02800001&amp;0xffffffff</string>
+ 			<key>IOProviderClass</key>
+ 			<string>IOPCIDevice</string>
+ 		</dict>
+diff --git a/src/kext/TX6Board.hpp b/src/kext/TX6Board.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/kext/TX6Board.hpp
+@@ -0,0 +1,34 @@
++// SPDX-License-Identifier: GPL-2.0
++// ASUS TX6 Pro / Foxconn RTL8852CE. Keep the PCI transition testable
++// without giving the test process any hardware access.
++#pragma once
++#include <stdint.h>
++
++namespace tx6wifi {
++constexpr uint32_t kCard = 0xc85210ec;
++constexpr uint32_t kSubsystem = 0xe110105b;
++constexpr uint32_t kClassRev = 0x02800001;
++constexpr uint32_t kBarLength = 0x100000;
++
++template<class PCI> bool matches(PCI &pci) {
++    return pci.configRead32(0x00) == kCard &&
++           pci.configRead32(0x2c) == kSubsystem &&
++           pci.configRead32(0x08) == kClassRev;
++}
++
++// Preserve the existing 20 ms settling period. Do not write a one to
++// PME_Status (W1C) or continue to DMA after a failed config read.
++template<class PCI, class Delay>
++bool powerUp(PCI &pci, uint32_t pmcsr, Delay delay) {
++    const uint16_t old = pci.extendedConfigRead16(pmcsr);
++    if (old == 0xffff) return false;
++    if ((old & 3) == 0) return true;
++    pci.extendedConfigWrite16(pmcsr, old & ~0x8003u);
++    for (unsigned i = 0; i < 5; ++i) {
++        delay(20);
++        if (!(pci.extendedConfigRead16(pmcsr) & 3) && matches(pci))
++            return true;
++    }
++    return false;
++}
++}
+diff --git a/src/kext/AirPortRTW89.cpp b/src/kext/AirPortRTW89.cpp
+--- a/src/kext/AirPortRTW89.cpp
++++ b/src/kext/AirPortRTW89.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0
+ #include "AirPortRTW89.hpp"
+ #include "rtw89_chips.h"
++#include "TX6Board.hpp"
+ 
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOMessage.h>
+@@ -443,12 +444,13 @@
+     LOG("found %04x:%04x (subsystem %04x:%04x, rev %02x)", device.vendor, device.device,
+         device.subsystem_vendor, device.subsystem_device, device.revision);
+ 
+-    if (!rtw89_glue_supports(device.vendor, device.device)) {
++    if (!tx6wifi::matches(*_pci) || !rtw89_glue_supports(device.vendor, device.device)) {
+         LOG("not a device this driver handles");
+         teardown();
+         return false;
+     }
+ 
++    _pci->setProperty("TX6 WiFi Stage", "open-pci");
+     if (!_pci->open(this)) {
+         LOG("could not open the PCI device (claimed by another driver?)");
+         teardown();
+@@ -456,13 +458,7 @@
+     }
+     _pciOpen = true;
+ 
+-    /* A device nobody has driven yet may have been left in D3. */
+-    ensurePciReady();
+-
+-    /* rtw89 keeps its registers in BAR 2. */
+-    _mmio = _pci->mapDeviceMemoryWithRegister(kIOPCIConfigBaseAddress2);
+-    if (!_mmio) {
+-        LOG("could not map BAR 2");
++    if (!ensurePciReady()) {
+         teardown();
+         return false;
+     }
+@@ -470,6 +466,7 @@
+     device.mmio_len = _mmio->getLength();
+     LOG("BAR 2 mapped, %llu bytes", (unsigned long long)device.mmio_len);
+ 
++    _pci->setProperty("TX6 WiFi Stage", "interrupt");
+     if (!setupInterrupt()) {
+         LOG("could not set up the interrupt");
+         teardown();
+@@ -498,8 +495,10 @@
+     platform.scan_done = scanDone;
+ 
+     LOG("probing");
++    _pci->setProperty("TX6 WiFi Stage", "firmware-probe");
+     ret = rtw89_glue_probe(&platform, &device);
+     if (ret) {
++        _pci->setProperty("TX6 WiFi Probe Error", (uint32_t)ret, 32);
+         LOG("probe failed: %d", ret);
+         teardown();
+         return false;
+@@ -511,20 +510,24 @@
+     /* The interrupt source stays disabled: probe leaves the chip powered down.
+      * The glue enables it (irqEnable) when the radio is brought up. */
+ 
+-    /* With the front in the registry this is the Wi-Fi device's driver;
+-     * without it, an Ethernet-style interface of our own. */
++    /* TX6 requires its matching native front. */
+     _powerNotifier = registerPrioritySleepWakeInterest(&AirPort_RTW89::powerEvent, this);
++    _pci->setProperty("TX6 WiFi Stage", "native-front");
+     if (connectFront()) {
+         /* Wi-Fi is on until macOS says otherwise */
++        // The front may already be enabling the card. Serialize TX6 PCI setup.
++        IOLockLock(_commandLock);
+         int up = radioUp();
++        IOLockUnlock(_commandLock);
++        setProperty("TX6 Initial Radio Result", (uint32_t)up, 32);
+ 
+         if (up)
+             LOG("could not start the radio: %d", up);
+         else
+             nativeNotifyDriverAvailable();
+         publishLink();
+-    } else if (!setupInterface()) {
+-        LOG("could not create the network interface");
++    } else {
++        LOG("TX6 native Wi-Fi controller unavailable");
+         teardown();
+         return false;
+     }
+@@ -881,21 +884,47 @@
+     return kIOReturnSuccess;
+ }
+ 
+-void AirPort_RTW89::ensurePciReady()
+-{
+-    if (!_pci)
+-        return;
++// TX6 board checks apply to both first probe and every radio restart.
++// Keep the original BAR mapping: the probe passes its address to the HAL.
++bool AirPort_RTW89::ensurePciReady()
++{
++    if (!_pci || !_pciOpen || !tx6wifi::matches(*_pci))
++        return false;
+     IOByteCount pmCap = 0;
+-    if (_pci->extendedFindPCICapability(kIOPCIPowerManagementCapability, &pmCap) && pmCap) {
+-        UInt16 pmcsr = _pci->extendedConfigRead16(pmCap + 4);
+-        if (pmcsr & 0x3) {
+-            LOG("device was in D%u, moving it to D0", pmcsr & 0x3);
+-            _pci->extendedConfigWrite16(pmCap + 4, pmcsr & ~0x3);
+-            IOSleep(20);
+-        }
+-    }
++    _pci->setProperty("TX6 WiFi Stage", "power-d0");
++    if (!_pci->extendedFindPCICapability(kIOPCIPowerManagementCapability, &pmCap) ||
++        pmCap < 0x40 || pmCap > 0xf8 || (pmCap & 3) ||
++        !tx6wifi::powerUp(*_pci, static_cast<uint32_t>(pmCap) + 4,
++                         [](unsigned ms) { IOSleep(ms); })) {
++        LOG("TX6 PCI power state unavailable or D0 transition timed out");
++        return false;
++    }
++    _pci->setProperty("TX6 WiFi Stage", "bar2");
+     _pci->setMemoryEnable(true);
++    if (!_mmio && !_probed)
++        _mmio = _pci->mapDeviceMemoryWithRegister(kIOPCIConfigBaseAddress2);
++    if (!_mmio || !_mmio->getVirtualAddress() || _mmio->getLength() < tx6wifi::kBarLength) {
++        LOG("TX6 BAR 2 missing or too short");
++        return false;
++    }
+     _pci->setBusMasterEnable(true);
++    const UInt16 cmd = _pci->configRead16(kIOPCIConfigCommand);
++    constexpr UInt16 required = kIOPCICommandMemorySpace | kIOPCICommandBusMaster;
++    if (cmd == 0xffff || (cmd & required) != required) {
++        LOG("TX6 PCI memory or bus mastering unavailable");
++        return false;
++    }
++    return true;
++}
++
++int AirPort_RTW89::radioUp()
++{
++    if (_halting) return -100;
++    if (_asleep) return -101;
++    if (!_probed || (!rtw89_glue_is_up() && !ensurePciReady())) return -102;
++    const int result = rtw89_glue_up();
++    _pci->setProperty("TX6 WiFi Stage", result ? "radio-start-failed" : "radio-started");
++    return result;
+ }
+ 
+ void AirPort_RTW89::sleepRadio()
+@@ -934,10 +963,8 @@
+     _asleep = false;
+     bringUp = _upBeforeSleep;
+     _wokeRadioOff = !bringUp;
+-    if (bringUp) {
+-        ensurePciReady();
++    if (bringUp)
+         ret = radioUp();
+-    }
+     IOLockUnlock(_commandLock);
+     clock_get_uptime(&end);
+     absolutetime_to_nanoseconds(end - start, &end);
+diff --git a/src/kext/AirPortRTW89.hpp b/src/kext/AirPortRTW89.hpp
+--- a/src/kext/AirPortRTW89.hpp
++++ b/src/kext/AirPortRTW89.hpp
+@@ -150,9 +150,9 @@
+                      uint8_t channel=0,int8_t rssi=0,uint64_t received_us=0);
+ #endif
+     static void backPower(void *ctx, bool on);
+-    void ensurePciReady();
++    bool ensurePciReady();
+     /* The radio on, unless the machine is going down or asleep. */
+-    int radioUp() { return _halting ? -100 : _asleep ? -101 : rtw89_glue_up(); }
++    int radioUp();
+     static IOReturn powerEvent(void *target, void *refCon, UInt32 messageType,
+                                IOService *provider, void *messageArgument, vm_size_t argSize);
+     void sleepRadio();
+diff --git a/src/kext/AirPortRTW89Native.cpp b/src/kext/AirPortRTW89Native.cpp
+--- a/src/kext/AirPortRTW89Native.cpp
++++ b/src/kext/AirPortRTW89Native.cpp
+@@ -562,14 +562,21 @@
+         if (!front && wait > 100ULL * 1000 * 1000)
+             LOG("the front is installed but did not start within 30 s");
+     }
+-    if (!front || !name) {
++    if (!front || !name || front->getProvider() != _pci) {
+         OSSafeReleaseNULL(name);
+         OSSafeReleaseNULL(front);
+         return false;
+     }
+ 
+     _ns = new NativeState;
+-    _nativeCall = thread_call_allocate(nativeEventsCall, this);
++    _nativeCall = _ns ? thread_call_allocate(nativeEventsCall, this) : nullptr;
++    if (!_nativeCall) {
++        delete _ns;
++        _ns = nullptr;
++        name->release();
++        front->release();
++        return false;
++    }
+     back.version = RTW89_FRONT_API_VERSION;
+     back.ctx = this;
+     back.get_mac = backGetMac;
+@@ -592,7 +599,16 @@
+     name->release();
+     if (ret != kIOReturnSuccess) {
+         LOG("the front refused the connection: 0x%x", ret);
++        // The front may have queued work before it refused the connection.
++        _nativeClosing = true;
+         _native = false;
++        // Use the same public-KPI drain sequence as disconnectFront().
++        thread_call_cancel(_nativeCall);
++        IOSleep(10);
++        while (_nativeRunning)
++            IOSleep(1);
++        thread_call_free(_nativeCall);
++        _nativeCall = nullptr;
+         delete _ns;
+         _ns = nullptr;
+         front->release();
+diff --git a/src/front/Info.plist b/src/front/Info.plist
+--- a/src/front/Info.plist
++++ b/src/front/Info.plist
+@@ -34,8 +34,12 @@
+ 			     OpenCore entries (the plugin's comes after the driver's). -->
+ 			<key>IOProbeScore</key>
+ 			<integer>2000</integer>
+-			<key>IOPCIMatch</key>
+-			<string>0xb85110ec 0x885210ec 0xa85a10ec 0xb85210ec 0xb85b10ec 0xb52010ec 0xc85210ec 0x892210ec 0x892b10ec 0x892d10ec 0x882d10ec 0x895d10ec</string>
++			<key>IOPCIPrimaryMatch</key>
++			<string>0xc85210ec</string>
++			<key>IOPCISecondaryMatch</key>
++			<string>0xe110105b</string>
++			<key>IOPCIClassMatch</key>
++			<string>0x02800001&amp;0xffffffff</string>
+ 			<key>IOProviderClass</key>
+ 			<string>IOPCIDevice</string>
+ 		</dict>
+diff --git a/src/front/AirPortRTW89Front.cpp b/src/front/AirPortRTW89Front.cpp
+--- a/src/front/AirPortRTW89Front.cpp
++++ b/src/front/AirPortRTW89Front.cpp
+@@ -29,6 +29,7 @@
+ #include <IOKit/80211/IO80211P2PInterface.h>
+ #endif
+ #include "../kext/rtw89_chips.h"
++#include "../kext/TX6Board.hpp"
+ 
+ #include <IOKit/80211/apple80211_var.h>
+ 
+@@ -280,7 +281,7 @@
+ bool AirPortRTW89Front::start(IOService *provider)
+ {
+     _pci = OSDynamicCast(IOPCIDevice, provider);
+-    if (!_pci)
++    if (!_pci || !tx6wifi::matches(*_pci))
+         return false;
+     _backLock = IOLockAlloc();
+     if (!_backLock)
+diff --git a/tools/hosttest/host_main.c b/tools/hosttest/host_main.c
+--- a/tools/hosttest/host_main.c
++++ b/tools/hosttest/host_main.c
+@@ -291,6 +291,7 @@
+         memcpy(sta_rx.frame, frame, len);
+ }
+ 
++static bool tx6_hw_header;
+ static void ap_tx_tap(const uint8_t *frame, size_t len)
+ {
+     static const uint8_t llc[8] = { 0xaa, 0xaa, 0x03, 0x00, 0x00, 0x00, 0x88, 0x8e };
+@@ -377,7 +378,7 @@
+         if (len <= sizeof(ap.data)) {
+             memcpy(ap.data, frame, len);
+             ap.data_len = len;
+-            ap.data_count++;
++            __atomic_add_fetch(&ap.data_count, 1, __ATOMIC_RELEASE);
+         }
+         return;
+     }
+@@ -387,6 +388,41 @@
+     memcpy(ap.eapol, frame + hdrlen + 8, ap.eapol_len);
+     ap.eapol_protected = prot;
+     ap.eapol_count++;
++}
++
++/* Leave the ordinary tap alone except for data whose header is filled
++ * later by 8852C. Recreate that header from the driver's TX descriptor
++ * in a test-local copy, retaining all the original AP assertions. */
++static void tx6_data_tap(const uint8_t *frame, size_t len)
++{
++    if (!tx6_hw_header || len < 2 || !(frame[1] & 0x40))
++        ap_tx_tap(frame, len);
++}
++
++void tx6_observe_ccmp(const uint8_t *frame, size_t len, const uint8_t *pn, uint8_t key)
++{
++    uint8_t packet[sizeof(ap.data)];
++    if (!tx6_hw_header || len < 24 || len > sizeof(packet)-8 ||
++        (frame[0] & 0x0c) != 8 || !(frame[1] & 0x40))
++        return;
++    size_t offset = (frame[0] & 0x80) ? 26 : 24;
++    if (len < offset) return;
++    memcpy(packet, frame, offset);
++    uint8_t *iv = packet + offset;
++    iv[0] = pn[0]; iv[1] = pn[1]; iv[2] = 0; iv[3] = 0x20 | (key << 6);
++    memcpy(iv + 4, pn + 2, 4);
++    memcpy(iv + 8, frame + offset, len - offset);
++    ap_tx_tap(packet, len + 8);
++}
++
++static bool ap_wait_data(int count)
++{
++    for (int i = 0; i < 1000; ++i) {
++        if (__atomic_load_n(&ap.data_count, __ATOMIC_ACQUIRE) >= count)
++            return true;
++        usleep(1000);
++    }
++    return false;
+ }
+ 
+ static int ap_wait_eapol(int count)
+@@ -705,9 +741,9 @@
+     eth[12] = 0x08; eth[13] = 0x00;
+     memcpy(eth + 14, test_ip, sizeof(test_ip));
+     pn = ap.eapol_pn;
+-    n = ap.data_count;
++    n = __atomic_load_n(&ap.data_count, __ATOMIC_ACQUIRE);
+     EXPECT(sta_tx(eth, sizeof(eth)) == 0);
+-    EXPECT(ap.data_count == n + 1);
++    EXPECT(ap_wait_data(n + 1) && __atomic_load_n(&ap.data_count, __ATOMIC_ACQUIRE) == n + 1);
+     /* QoS data to the DS, protected; receiver the AP, source us, destination the peer */
+     EXPECT(f[0] == 0x88 && f[1] == 0x41);
+     EXPECT(!memcmp(f + 4, ap_mac, 6) && !memcmp(f + 10, sta_mac, 6) && !memcmp(f + 16, peer_mac, 6));
+@@ -718,10 +754,12 @@
+     EXPECT(ap.data_len == 34 + 8 + sizeof(test_ip) && !memcmp(f + 42, test_ip, sizeof(test_ip)));
+     /* sequence numbers count per TID */
+     EXPECT(sta_tx(eth, sizeof(eth)) == 0);
++    EXPECT(ap_wait_data(n + 2));
+     EXPECT((f[22] >> 4 | f[23] << 4) == 1 && (f[26] | f[27] << 8) == (int)pn + 2);
+     /* an 802.3 frame (a length instead of a type) keeps its own LLC header */
+     eth[12] = 0x00; eth[13] = sizeof(test_ip);
+     EXPECT(sta_tx(eth, sizeof(eth)) == 0);
++    EXPECT(ap_wait_data(n + 3));
+     EXPECT((f[24] & 0x0f) == 0 && ap.data_len == 34 + sizeof(test_ip) &&
+            !memcmp(f + 34, test_ip, sizeof(test_ip)));
+     /* frames that are not from this interface are not sent */
+@@ -2094,7 +2132,7 @@
+ 
+ #define EXPECT(cond) do { if (!(cond)) { failures++; printf("== FAIL %s\n", #cond); } } while (0)
+     rtw89_mlme_set_tx_tap(ap_tx_tap);
+-    rtw89_data_set_tx_tap(ap_tx_tap);
++    rtw89_data_set_tx_tap(tx6_data_tap);
+     /* each of these looks at what one join does; coming back by itself has
+      * its own test at the end */
+     rtw89_glue_set_rejoin(false);
+@@ -2327,15 +2365,18 @@
+     EXPECT(dual_join("dualban4", -1) == 2437);
+     EXPECT(link_state() == RTW89_GLUE_LINK_DOWN);
+ 
+-    /* the same AP on 160 MHz (channels 36-64, centre 50): this card stays in
+-     * the 80 MHz half that has the control channel */
++    /* 8852C can use all 160 MHz. 8852B uses the primary half. */
+     ap5_ies[AP5_VHT_OPER + 2] = 2;
+     ap5_ies[AP5_VHT_OPER + 3] = 50;
+     ap_send_beacon();
+     EXPECT(join_testnet(AP_PASSWORD, 0));
+     EXPECT(wait_link(RTW89_GLUE_LINK_ASSOCIATED));
+     rtw89_glue_link(&link);
+-    EXPECT(link.width == 80 && link.center_freq == 5210 && link.mode == 2);
++    if (tx6_hw_header) {
++        EXPECT(link.width == 160 && link.center_freq == 5250 && link.mode == 2);
++    } else {
++        EXPECT(link.width == 80 && link.center_freq == 5210 && link.mode == 2);
++    }
+     rtw89_glue_leave();
+ 
+     /* VHT operation that contradicts the HT element (an 80 MHz channel the
+@@ -2371,11 +2412,14 @@
+     rtw89_glue_link(&link);
+     EXPECT(link.width == 80 && link.center_freq == 5210 && link.mode == 3 && link.nss == 2);
+     {
+-        /* our HE capabilities: no PPE thresholds, rates for 80 MHz only, and
+-         * of the widths 40/80 MHz on 5 GHz alone */
++        /* 8852C adds another pair of rate maps for 160 MHz. */
+         const uint8_t *he = sta_assoc_ext_ie(35);
+ 
+-        EXPECT(he && he[1] == 22 && he[3 + 6] == 0x04);
++        if (tx6_hw_header) {
++            EXPECT(he && he[1] == 26 && he[3 + 6] == 0x0c);
++        } else {
++            EXPECT(he && he[1] == 22 && he[3 + 6] == 0x04);
++        }
+         EXPECT(he && he[3 + 17] == 0xfa && he[3 + 18] == 0xff);
+         EXPECT(sta_assoc_ie(191) != NULL);
+     }
+@@ -2870,6 +2914,16 @@
+     /* another chip's PCI ID (hex), for the dead-device rounds */
+     if (argc > 3)
+         dev.device = (uint16_t)strtoul(argv[3], NULL, 16);
++    /* TX6: use the subsystem and revision observed on the ASUS board. */
++    if (dev.device == 0xc852) {
++        tx6_hw_header = expect_ok && !strcmp(argv[2], "ok");
++        dev.subsystem_vendor = 0x105b;
++        dev.subsystem_device = 0xe110;
++        dev.revision = 1;
++        cfg[0x08] = dev.revision;
++        cfg[0x2c] = 0x5b; cfg[0x2d] = 0x10;
++        cfg[0x2e] = 0x10; cfg[0x2f] = 0xe1;
++    }
+     /* the 6 GHz and 802.11be test alone, once, as a chip that has them */
+     if (argc > 2 && !strcmp(argv[2], "wide")) {
+         wide_mode = 1;
+diff --git a/tools/hosttest/fakechip_core.c b/tools/hosttest/fakechip_core.c
+--- a/tools/hosttest/fakechip_core.c
++++ b/tools/hosttest/fakechip_core.c
+@@ -14,7 +14,22 @@
+ #define rtw89_chip_info_setup rtw89_real_chip_info_setup
+ #define rtw89_core_start rtw89_real_core_start
+ #define rtw89_core_stop rtw89_real_core_stop
++#include "core.h"
++/* Test process only. 8852C asks hardware to insert the CCMP header.
++ * Pass the actual descriptor's PN to the simulated AP before DMA takes
++ * ownership. Do not generate a second PN or modify the transmitted skb. */
++extern void tx6_observe_ccmp(const u8 *, size_t, const u8 *, u8);
++static int tx6_write(struct rtw89_dev *dev, struct rtw89_core_tx_request *req)
++{
++    const struct rtw89_tx_desc_info *desc = &req->desc_info;
++    if (dev->chip->chip_id == RTL8852C && desc->sec_en &&
++        desc->sec_type == RTW89_SEC_KEY_TYPE_CCMP128 && desc->wp_offset == 1)
++        tx6_observe_ccmp(req->skb->data, req->skb->len, desc->sec_seq, desc->sec_keyid);
++    return rtw89_hci_tx_write(dev, req);
++}
++#define rtw89_hci_tx_write tx6_write
+ #include "rtw89_core_wrap.c"
++#undef rtw89_hci_tx_write
+ #undef rtw89_chip_info_setup
+ #undef rtw89_core_start
+ #undef rtw89_core_stop
+diff --git a/tests/BoardTest.cpp b/tests/BoardTest.cpp
+new file mode 100644
+--- /dev/null
++++ b/tests/BoardTest.cpp
+@@ -0,0 +1,51 @@
++// SPDX-License-Identifier: GPL-2.0
++#include "../src/kext/TX6Board.hpp"
++#include <cassert>
++#include <cstdio>
++
++struct Config {
++    uint32_t pci = 0xc85210ec, sub = 0xe110105b, rev = 0x02800001;
++    uint16_t status = 0x8103, sent = 0;
++    unsigned reads = 0, writes = 0, elapsed = 0, readyAt = 60;
++    uint32_t configRead32(unsigned offset) {
++        return offset == 0 ? pci : offset == 0x2c ? sub : offset == 8 ? rev : ~0u;
++    }
++    uint16_t extendedConfigRead16(unsigned offset) {
++        assert(offset == 0x44);
++        ++reads;
++        return elapsed >= readyAt ? 0x100 : status;
++    }
++    void extendedConfigWrite16(unsigned offset, uint16_t value) {
++        assert(offset == 0x44);
++        sent = value;
++        ++writes;
++    }
++    bool run() {
++        return tx6wifi::powerUp(*this, 0x44, [this](unsigned t) { elapsed += t; });
++    }
++};
++
++int main() {
++    Config pci;
++    assert(tx6wifi::matches(pci));
++    assert(pci.run() && pci.sent == 0x0100 && pci.writes == 1 && pci.elapsed == 60);
++    pci = {};
++    pci.status = 0x8100;
++    assert(pci.run() && !pci.elapsed && !pci.writes);
++    pci = {};
++    pci.status = 0xffff;
++    assert(!pci.run() && !pci.writes);
++    pci = {};
++    pci.readyAt = 120;
++    assert(!pci.run() && pci.elapsed == 100 && pci.writes == 1);
++    pci = {};
++    pci.pci = 0x816810ec;
++    assert(!tx6wifi::matches(pci));
++    pci = {};
++    pci.sub = 0x54711a3b;
++    assert(!tx6wifi::matches(pci) && !pci.run());
++    pci = {};
++    pci.rev = 0x02800002;
++    assert(!tx6wifi::matches(pci));
++    puts("PASS: TX6 identity, D0, delayed D3 exit, PME, disconnected card and timeout");
++}

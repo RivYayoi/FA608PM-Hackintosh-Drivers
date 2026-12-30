@@ -1,0 +1,75 @@
+{
+  "model": "ASUS FA608PM",
+  "os": "macOS 26.7.5 (25G450)",
+  "darwin": "25.6.0",
+  "packages": {
+    "FA608PM-RTL8852CE-S1.zip": {
+      "sha256": "75cd994fee81f1455a77d5b0f35e2ff98ffb79631b1184d22ffab250d2870f9d",
+      "bytes": 21929201,
+      "files": {
+        "CREDITS-RTLAirLink.md": "2bf9080100e61257563a218c8abddb6416f65a42e721bc2e6ac8b7ce2b5593ca",
+        "CREDITS.md": "29418fe8d74900dc6e45622a591dc7c24b257b13bf384df37217f8b5d8dd3311",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/Info.plist": "734cf8a922b1913f86ac2365aafc1ebaf409914183b33804c8dd7dba114f5cac",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/MacOS/AirPort_RTW89": "9f49dbab73d792ebe674b62affd6c28e0d474687b4a78f21b57b482af1e78a65",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/PlugIns/AirPortRTW89Front.kext/Contents/Info.plist": "6be24533ea72e1bbc99fe6f0a52a5007fbc4222864d9c68a8e19e8e22d2613a0",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/PlugIns/AirPortRTW89Front.kext/Contents/MacOS/AirPortRTW89Front": "7fcd2a56d588b0f159131fcbdbf5f33291bc7a6eb7257bf89451ba2eda687822",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/PlugIns/AirPortRTW89Front.kext/Contents/_CodeSignature/CodeResources": "6686de10a28a2fe11b36cbb86dcbacc827cfc4ea116b4dabf1845e5aee629e9b",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/Resources/COMMIT": "3d47aa97d5b194b9ced3ada8dfab60610ea7b4e5c65d1108028b33e49989eca7",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/Resources/CREDITS-RTLAirLink.md": "2bf9080100e61257563a218c8abddb6416f65a42e721bc2e6ac8b7ce2b5593ca",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/Resources/CREDITS.md": "29418fe8d74900dc6e45622a591dc7c24b257b13bf384df37217f8b5d8dd3311",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/Resources/LICENCE.rtlwifi_firmware.txt": "a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/Resources/LICENSE": "8780e78a1a737e127f25a65f6d95269bffd36158dc261114de7859b490bfc5aa",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/Resources/MODIFICATIONS-RTLAirLink.md": "b9ae8b52105e2d59a123228e2c84cc4dd190a29664e580294dcb178c7fee1777",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/Resources/TX6.txt": "b95fc4f3378c16a520fa5b3fd39e32a1c692d375d99a44c8dc539db6913b9b14",
+        "Kexts/AirPort_RTW89-TX6-085-S1.kext/Contents/_CodeSignature/CodeResources": "0996792f2c7d2b4d02f00595bc39a53d87ff789dd969ac20a03b48c1f7cc745d",
+        "LICENCE.rtlwifi_firmware.txt": "a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e",
+        "LICENSE": "8780e78a1a737e127f25a65f6d95269bffd36158dc261114de7859b490bfc5aa",
+        "MODIFICATIONS-RTLAirLink.md": "b9ae8b52105e2d59a123228e2c84cc4dd190a29664e580294dcb178c7fee1777",
+        "OpenCore-WiFi.plist": "05cc9c12304655b2e6f95c497e50af0fc06ee984422f8b31d242bd3f03b675d2",
+        "README.md": "16e9634fa7fa280de5e7db9c5f41a8a305f7d3cb9b8a55eba8846790a5ecfd36",
+        "S1-on-RTW89-0.8.5.patch": "fbfb3dd368d2b652c2f41892def8f20b562070474e87a42dafd7f543cb680222",
+        "S1-on-TX6-0.8.5.patch": "b3f311e30d81c15df3c4fc729b11cece3a2397933ff8dd035120bd896d5d90ef",
+        "SHA256SUMS.txt": "be53fe762450fc1551c93859b5e59c6a942298455566751f8e12a52dda081223",
+        "ScanPolicyTest.cpp": "e082c852acc3bc72aefac3cd08af68b010d7b90d66be58674db5ad2e25278027",
+        "Source/RTW89-TX6-S1.tar.gz": "67aa49a2144ab5371076a3d352062548c686bd5b889941f37d6a76bde12fc20d",
+        "TX6-v0.8.5.patch": "a854d0c4c3667aed9cd8a8bbfc1e1cb34f524563a5feb2b59d775416b8711e9e",
+        "TX6.txt": "b95fc4f3378c16a520fa5b3fd39e32a1c692d375d99a44c8dc539db6913b9b14"
+      }
+    },
+    "FA608PM-Hybrid-Display.zip": {
+      "sha256": "f1e4424848203bc8b5e1ac5a167015e911ae6fb6c186005517fec1095814c331",
+      "bytes": 370303,
+      "files": {
+        "FA608PM-Hybrid-v3.4.1.patch": "b3f73b53da1003f4a8e27f678a3796cfb521a3ae872cdd5b837adf596b55a57d",
+        "LICENSE": "1b5c7a92697863d38fd2779af76732acfb8f521b758781eab057ad966701b0b7",
+        "LibraryExtensions/NMGopFB.kext/Contents/Info.plist": "2da432f63bccf9b8ae4fa6f140c64da994c31af2658b3e0a66939d2352c6bbe6",
+        "LibraryExtensions/NMGopFB.kext/Contents/MacOS/NMGopFB": "b93e20c1bcd682933b1389ef72499accc98a249fc3d769a9f1a5484e02f83cac",
+        "LibraryExtensions/NVAccel.kext/Contents/Info.plist": "b546d9d86b982ad54029533228bd8f350a3b9f64df81f2f3ef5f5b9c6154fca7",
+        "LibraryExtensions/NVAccel.kext/Contents/MacOS/NVAccel": "1ee9ad032ee5ec001a154d0ccdcfb32cb80612d505dcdeb38038f4f4745f7e62",
+        "LibraryExtensions/NVRMAGDC.kext/Contents/Info.plist": "d4a5afc4451e7f732e3bcc869418a40484a518f599a1b7af5ff2826738644763",
+        "LibraryExtensions/NVRMAGDC.kext/Contents/MacOS/NVRMAGDC": "20ac75b5f7a87d6660e468ae728c3ef076f6e98573bf1d18bca73d614c55382f",
+        "LibraryExtensions/NVRMFB.kext/Contents/Info.plist": "916e48256a02f54c197cefcfbfce3ed5daacf58199303347f1e6dd783fb34961",
+        "LibraryExtensions/NVRMFB.kext/Contents/MacOS/NVRMFB": "61ac064a3021668871ef26189116f6d1f574a4b40af007673e0b5c8269f6603c",
+        "NOTICE": "9187abe20cc77a36a93c4b04177783f655052a83307158cb31d5a2dc413d78f1",
+        "README.md": "0846c7c44e612f8b74fd714f67e721e6532b1ab20235cb4f647c401519ad2864",
+        "SHA256SUMS.txt": "154627a3f08fa2d17b261add3dccc82a6373ed757fa996ed2ef15d1569f7ebd1",
+        "licenses/NVIDIA-open-gpu-kernel-modules-COPYING.txt": "d8e96d29bc323000e7ba56102d77c88226a7a3d0d94e2081cb4b071ae9de4a06",
+        "licenses/PrimeBridge-LICENSE.txt": "236cd495b49ab6d93d6129e95045c37aa06c7417073ce413a75410659e815470"
+      }
+    },
+    "FA608PM-RTL8111.zip": {
+      "sha256": "542ca32ab34ca427f0022284439c5fdf25a61882ccbb643f78b4976b9e18682c",
+      "bytes": 609039,
+      "files": {
+        "Kexts/RealtekRTL8111.kext/Contents/Info.plist": "6b8a99e7c4addb5bd3c2c23b1b13f529805ad77b8b5f7d5d8d874ba8ac7377e2",
+        "Kexts/RealtekRTL8111.kext/Contents/MacOS/RealtekRTL8111": "58466468a3dc6264150d7635c9d2ebcdd57dad4d44c363510dddc3feb771324c",
+        "Kexts/RealtekRTL8111.kext/Contents/Resources/en.lproj/InfoPlist.strings": "39cf2ee07b7b333e7c179d0bf4d798a5b72af6a4e584f51e642703bbfa4fc828",
+        "LICENSE": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+        "OpenCore-Ethernet.plist": "5b0dec2dfdd27be7db8011f3fc042092f0350629d25e4fe031ad73beae69b4df",
+        "README.md": "786c3c41ae7cc2c237a8169d4a8ad0435c4a3805e6208c63e607ae2979cf8b20",
+        "SHA256SUMS.txt": "66aabca65ea2c3dc1b96846f23cb6eb342cc938abf18b482896aca81f9641705",
+        "Source/RTL8111_driver_for_OS_X-2.4.2-Source.zip": "ebdefb33af4ae44be9a6da27afaff96617ad6230fcf28de867d6590dc8a93e20"
+      }
+    }
+  }
+}

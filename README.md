@@ -1,0 +1,31 @@
+# ASUS FA608PM 黑苹果驱动与修复
+
+这份仓库记录华硕天选 6 Pro（FA608PM）上实际使用的两项修复，**RTL8852CE 无线联网**和 **RTX 5060 Laptop 搭配 Radeon 610M 的双屏镜像**。有线网卡单独打包。每个下载包都有文件清单、校验值和对应源码或补丁。
+
+实机环境为 Ryzen 9 8940HX、macOS Tahoe 26.7.5（25G450）、Darwin `25.6.0` 和 OpenCore 1.0.9。其他系统构建、网卡子系统 ID 和面板布线需要另行验证。
+
+## 下载
+
+| 模块 | 适用范围与实测情况 | 文件 |
+| --- | --- | --- |
+| [RTL8852CE 无线](WiFi/) | TX6 0.8.5 S1，机主确认日常联网稳定。仅匹配 `10EC:C852 / 105B:E110 / Rev 01` | [无线驱动和完整源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/v2026.12.30/FA608PM-RTL8852CE-S1.zip) |
+| [混合显卡](Display/) | 外屏作主屏，1080p 60 Hz 硬件镜像。机主确认内屏流畅、双屏同步 | [四个配套驱动和补丁](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/v2026.12.30/FA608PM-Hybrid-Display.zip) |
+| [RTL8168 有线](Ethernet/) | RealtekRTL8111 2.4.2。EFI 已启用，与上游发布版一致，未做吞吐测试 | [有线驱动和源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/v2026.12.30/FA608PM-RTL8111.zip) |
+
+[完整发布页和 SHA-256](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/v2026.12.30) · [各包文件清单](manifest.json) · [校验下载文件](SHA256SUMS)
+
+## 使用前先核对
+
+1. 在 macOS 用 `uname -r` 核对内核版本。无线的前端、后端和旧版网络栈只为 `25.6.0` 配置。用其他内核时保留原有工作配置。
+2. 保存可引导的 EFI 备份和独立恢复入口。无线与有线目录中的 `.plist` 都是合并参考，不能覆盖 `config.plist`。先在备用引导介质上验证，使用与当前 OpenCore 配套的 `ocvalidate` 检查合并结果。
+3. 显示包来自 macOS 的 `/Library/Extensions`，需要匹配的完整驱动栈和辅助内核集合。请勿放入 `EFI/OC/Kexts`，也不要只换其中一个组件。
+
+在下载目录内用 `shasum -a 256 -c SHA256SUMS` 可一次核对三个包。只下载一个包时，可用 `shasum -a 256 文件名.zip` 对照相应行。解压后在包内运行 `shasum -a 256 -c SHA256SUMS.txt` 可逐文件复核。
+
+## 哪些功能还未确认
+
+- **蓝牙**（USB `0489:E122`）曾记录到扫描活动，配对、音频和长时间开启仍待确认。本次不发布蓝牙驱动。
+- **触控板**当前限制了 I²C 控制器匹配，内置触控板未接管。[隔离记录](Notes.md)解释了具体条件。请勿据此判断多点触控可用。
+- **显示**在外屏 180 Hz 时曾出现内屏延迟。单内屏冷启动、热插拔、睡眠唤醒均未纳入这次可用范围。
+
+仓库不含整套 EFI、机器身份、NVRAM 导出、无线网络信息、系统日志或 Apple 系统驱动。各目录沿用各自上游许可。显卡部分仅限非商业用途，详见 [Display/LICENSE](Display/LICENSE) 和 [第三方声明](Display/NOTICE)。

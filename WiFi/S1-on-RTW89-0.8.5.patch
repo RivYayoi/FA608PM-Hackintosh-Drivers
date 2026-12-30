@@ -1,0 +1,1018 @@
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -370,11 +370,11 @@
+ HOST_LOGS      := hosttest_00 hosttest_fakechip
+ else
+ HOST_RUNS      := "00:hosttest_00" "ff:hosttest_ff"
+-HOST_FAKE_RUNS := "00 ok:hosttest_fakechip" "00 wide c852:hosttest_wide_8852ce" \
++HOST_FAKE_RUNS := "00 ok:hosttest_fakechip" "00 ok c852:hosttest_tx6" "00 wide c852:hosttest_wide_8852ce" \
+                   "00 wide c852 eht:hosttest_wide_eht"
+ HOST_CHIP_IDS  := $(OTHER_CHIP_IDS)
+ HOST_SAE       := yes
+-HOST_LOGS      := hosttest_00 hosttest_ff hosttest_fakechip \
++HOST_LOGS      := hosttest_00 hosttest_ff hosttest_fakechip hosttest_tx6 \
+                   hosttest_wide_8852ce hosttest_wide_eht sae_test_kernel
+ endif
+ 
+diff --git a/src/compat_rtw89/rtw89_glue.c b/src/compat_rtw89/rtw89_glue.c
+--- a/src/compat_rtw89/rtw89_glue.c
++++ b/src/compat_rtw89/rtw89_glue.c
+@@ -265,7 +265,7 @@
+ #define RTW89_GLUE_DMA_BUCKETS 256
+ #define RTW89_GLUE_MAX_BSS 128
+ #define RTW89_GLUE_MAX_IES 1024
+-#define GLUE_SCAN_SLICE 8               /* channels per scan while connected */
++#include "tx6_scan_window.h"
+ 
+ /* A network heard in a scan: what callers see plus what a join needs. */
+ struct rtw89_glue_bss_entry {
+@@ -330,7 +330,8 @@
+     unsigned long scan_started;
+     bool scan_connected;                /* the scan started while associated */
+     bool awdl_other_bss;                /* the AWDL receive filter is relaxed */
+-    unsigned int scan_slice_pos;        /* where the next connected scan starts */
++    unsigned int scan_slice_pos;        /* wildcard rotation */
++    unsigned int list_slice_pos;        /* requested subsets rotate independently */
+     u32 last_scan_channels;
+     u32 scans_connected;
+     u32 scan_ms_connected;
+@@ -1930,7 +1931,7 @@
+ /*
+  * After a scan, networks on the channels it covered that have not been heard
+  * for GLUE_BSS_MAX_AGE leave the list. Connected scans cover a few channels
+- * each (GLUE_SCAN_SLICE), so the others' networks stay until their turn, or
++ * each (tx6_scan_window), so the others' networks stay until their turn, or
+  * at most GLUE_BSS_MAX_AGE_ANY.
+  */
+ #define GLUE_BSS_MAX_AGE (90 * HZ)
+@@ -4122,9 +4123,9 @@
+ }
+ 
+ /*
+- * A scan macOS asked for by name, by channel, or both.  Unlike the plain
+- * scan this is never answered from what was heard earlier and never sliced:
+- * it is asked for when something is expected to have just appeared.
++ * Preserve name-directed and single-channel probes. macOS also supplies
++ * large channel lists for discovery. A connected wildcard list must obey
++ * the same off-channel budget as an unrestricted wildcard request.
+  */
+ int rtw89_glue_scan_directed(const uint8_t *ssid, size_t ssid_len,
+                              const uint16_t *freqs, size_t n_freqs)
+@@ -4151,7 +4152,8 @@
+     struct cfg80211_ssid *ssid;
+     struct ieee80211_hw *hw;
+     unsigned int n_channels = 0;
+-    unsigned int next_slice;
++    unsigned int next_slice = 0;
++    unsigned int *advance = NULL;
+     u8 *ies;
+     int band, i, ret;
+     bool awdl_scan=false;
+@@ -4184,20 +4186,10 @@
+     ssid = (void *)&req->channels[n_channels];
+     ies = (u8 *)(ssid + 2);
+ 
+-    /*
+-     * Connected, a scan covers the next GLUE_SCAN_SLICE channels only: all of
+-     * them took about 5.5 s off the network's channel, and macOS asks every
+-     * 30 s, which on a weak 5 GHz link was seconds of no traffic each time. A
+-     * slice is about a second; the whole list comes round every few minutes,
+-     * as a Mac's own background scans do. Not connected, or looking for one
+-     * network by name, all of them. A configured AWDL peer uses four-channel
+-     * slices even without an AP.
+-     */
++    /* Filter first. req has room for every channel; allocating another
++     * buffer or retaining pointers beyond the request is unnecessary. */
+     {
+-        bool slice = (glue.vif->cfg.assoc && !name && !n_want) || awdl_scan;
+-        const unsigned limit=awdl_scan ? OWLY_NATIVE_SCAN_CHANNELS : GLUE_SCAN_SLICE;
+-        unsigned int k = 0, taken = 0, from = slice ? glue.scan_slice_pos : 0;
+-
++        const bool limited = tx6_scan_broad(glue.vif->cfg.assoc, name_len, n_want);
+         for (band = 0; band < NUM_NL80211_BANDS; band++) {
+             sband = hw->wiphy->bands[band];
+             for (i = 0; sband && i < sband->n_channels; i++) {
+@@ -4216,20 +4208,33 @@
+                     if (!wanted)
+                         continue;
+                 }
+-                if (k++ < from)
+-                    continue;
+-                if (slice && taken == limit)
+-                    continue;
+                 req->channels[req->n_channels++] = &sband->channels[i];
+-                taken++;
+             }
+         }
+-        /* k is now the number of channels: wrap round (once the scan has
+-         * started, below) */
+-        next_slice = slice && from + taken < k ? from + taken : 0;
+         if (!req->n_channels) {
+             kfree(sreq);
+             return -EINVAL;
++        }
++        if (limited || awdl_scan) {
++            unsigned int total = req->n_channels, pos, count, j;
++            advance = n_want ? &glue.list_slice_pos : &glue.scan_slice_pos;
++            pos = tx6_scan_offset(*advance, total);
++            if (limited) {
++                const struct ieee80211_channel *first = req->channels[pos];
++                const struct ieee80211_channel *second =
++                    pos + 1 < total ? req->channels[pos + 1] : NULL;
++                const u32 slow = IEEE80211_CHAN_RADAR | IEEE80211_CHAN_NO_IR;
++                count = tx6_scan_window(total - pos,
++                    first->band == NL80211_BAND_6GHZ || (first->flags & slow),
++                    !second || second->band != first->band || (second->flags & slow));
++            } else {
++                /* Retain the existing AWDL-only limit. */
++                count = min_t(unsigned int, total - pos, OWLY_NATIVE_SCAN_CHANNELS);
++            }
++            for (j = 0; j < count; ++j)
++                req->channels[j] = req->channels[pos + j];
++            req->n_channels = count;
++            next_slice = tx6_scan_next(pos, count, total);
+         }
+     }
+ 
+@@ -4274,7 +4279,10 @@
+ #if defined(OWLY_AWDL_SOFTWARE_SYNC) && OWLY_AWDL_SOFTWARE_SYNC
+         owly_sync_recheck();
+ #endif
+-        glue.scan_slice_pos = next_slice;
++        /* A failed submission or an unrelated directed scan must not
++         * consume the next part of either rotation. */
++        if (advance)
++            *advance = next_slice;
+         if (glue.scan_connected)
+             glue.scans_connected++;
+         /*
+diff --git a/src/compat_rtw89/tx6_scan_window.h b/src/compat_rtw89/tx6_scan_window.h
+new file mode 100644
+--- /dev/null
++++ b/src/compat_rtw89/tx6_scan_window.h
+@@ -0,0 +1,27 @@
++// SPDX-License-Identifier: GPL-2.0
++#ifndef TX6_SCAN_WINDOW_H
++#define TX6_SCAN_WINDOW_H
++#include <stdbool.h>
++/* A single specified channel or an SSID is a directed request. */
++static inline bool tx6_scan_broad(bool associated, unsigned long name_len,
++                                  unsigned long n_freqs)
++{
++    return associated && name_len == 0 && n_freqs != 1;
++}
++static inline unsigned tx6_scan_offset(unsigned cursor, unsigned total)
++{
++    return cursor < total ? cursor : 0;
++}
++/* Two ordinary 45 TU slots fit in the AX 100 TU budget. Isolate passive,
++ * DFS, 6 GHz and band transitions; never shorten a regulatory dwell. */
++static inline unsigned tx6_scan_window(unsigned remaining, bool slow_first,
++                                        bool slow_or_other_band_next)
++{
++    if (!remaining) return 0;
++    return remaining > 1 && !slow_first && !slow_or_other_band_next ? 2 : 1;
++}
++static inline unsigned tx6_scan_next(unsigned from, unsigned count, unsigned total)
++{
++    return from < total && count < total - from ? from + count : 0;
++}
++#endif
+diff --git a/src/front/AirPortRTW89Front.cpp b/src/front/AirPortRTW89Front.cpp
+--- a/src/front/AirPortRTW89Front.cpp
++++ b/src/front/AirPortRTW89Front.cpp
+@@ -29,6 +29,7 @@
+ #include <IOKit/80211/IO80211P2PInterface.h>
+ #endif
+ #include "../kext/rtw89_chips.h"
++#include "../kext/TX6Board.hpp"
+ 
+ #include <IOKit/80211/apple80211_var.h>
+ 
+@@ -280,7 +281,7 @@
+ bool AirPortRTW89Front::start(IOService *provider)
+ {
+     _pci = OSDynamicCast(IOPCIDevice, provider);
+-    if (!_pci)
++    if (!_pci || !tx6wifi::matches(*_pci))
+         return false;
+     _backLock = IOLockAlloc();
+     if (!_backLock)
+diff --git a/src/front/Info.plist b/src/front/Info.plist
+--- a/src/front/Info.plist
++++ b/src/front/Info.plist
+@@ -34,8 +34,12 @@
+ 			     OpenCore entries (the plugin's comes after the driver's). -->
+ 			<key>IOProbeScore</key>
+ 			<integer>2000</integer>
+-			<key>IOPCIMatch</key>
+-			<string>0xb85110ec 0x885210ec 0xa85a10ec 0xb85210ec 0xb85b10ec 0xb52010ec 0xc85210ec 0x892210ec 0x892b10ec 0x892d10ec 0x882d10ec 0x895d10ec</string>
++			<key>IOPCIPrimaryMatch</key>
++			<string>0xc85210ec</string>
++			<key>IOPCISecondaryMatch</key>
++			<string>0xe110105b</string>
++			<key>IOPCIClassMatch</key>
++			<string>0x02800001&amp;0xffffffff</string>
+ 			<key>IOProviderClass</key>
+ 			<string>IOPCIDevice</string>
+ 		</dict>
+diff --git a/src/kext/AirPortRTW89.cpp b/src/kext/AirPortRTW89.cpp
+--- a/src/kext/AirPortRTW89.cpp
++++ b/src/kext/AirPortRTW89.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0
+ #include "AirPortRTW89.hpp"
+ #include "rtw89_chips.h"
++#include "TX6Board.hpp"
+ 
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IOMessage.h>
+@@ -443,12 +444,13 @@
+     LOG("found %04x:%04x (subsystem %04x:%04x, rev %02x)", device.vendor, device.device,
+         device.subsystem_vendor, device.subsystem_device, device.revision);
+ 
+-    if (!rtw89_glue_supports(device.vendor, device.device)) {
++    if (!tx6wifi::matches(*_pci) || !rtw89_glue_supports(device.vendor, device.device)) {
+         LOG("not a device this driver handles");
+         teardown();
+         return false;
+     }
+ 
++    _pci->setProperty("TX6 WiFi Stage", "open-pci");
+     if (!_pci->open(this)) {
+         LOG("could not open the PCI device (claimed by another driver?)");
+         teardown();
+@@ -456,13 +458,7 @@
+     }
+     _pciOpen = true;
+ 
+-    /* A device nobody has driven yet may have been left in D3. */
+-    ensurePciReady();
+-
+-    /* rtw89 keeps its registers in BAR 2. */
+-    _mmio = _pci->mapDeviceMemoryWithRegister(kIOPCIConfigBaseAddress2);
+-    if (!_mmio) {
+-        LOG("could not map BAR 2");
++    if (!ensurePciReady()) {
+         teardown();
+         return false;
+     }
+@@ -470,6 +466,7 @@
+     device.mmio_len = _mmio->getLength();
+     LOG("BAR 2 mapped, %llu bytes", (unsigned long long)device.mmio_len);
+ 
++    _pci->setProperty("TX6 WiFi Stage", "interrupt");
+     if (!setupInterrupt()) {
+         LOG("could not set up the interrupt");
+         teardown();
+@@ -498,8 +495,10 @@
+     platform.scan_done = scanDone;
+ 
+     LOG("probing");
++    _pci->setProperty("TX6 WiFi Stage", "firmware-probe");
+     ret = rtw89_glue_probe(&platform, &device);
+     if (ret) {
++        _pci->setProperty("TX6 WiFi Probe Error", (uint32_t)ret, 32);
+         LOG("probe failed: %d", ret);
+         teardown();
+         return false;
+@@ -511,20 +510,24 @@
+     /* The interrupt source stays disabled: probe leaves the chip powered down.
+      * The glue enables it (irqEnable) when the radio is brought up. */
+ 
+-    /* With the front in the registry this is the Wi-Fi device's driver;
+-     * without it, an Ethernet-style interface of our own. */
++    /* TX6 requires its matching native front. */
+     _powerNotifier = registerPrioritySleepWakeInterest(&AirPort_RTW89::powerEvent, this);
++    _pci->setProperty("TX6 WiFi Stage", "native-front");
+     if (connectFront()) {
+         /* Wi-Fi is on until macOS says otherwise */
++        // The front may already be enabling the card. Serialize TX6 PCI setup.
++        IOLockLock(_commandLock);
+         int up = radioUp();
++        IOLockUnlock(_commandLock);
++        setProperty("TX6 Initial Radio Result", (uint32_t)up, 32);
+ 
+         if (up)
+             LOG("could not start the radio: %d", up);
+         else
+             nativeNotifyDriverAvailable();
+         publishLink();
+-    } else if (!setupInterface()) {
+-        LOG("could not create the network interface");
++    } else {
++        LOG("TX6 native Wi-Fi controller unavailable");
+         teardown();
+         return false;
+     }
+@@ -881,21 +884,47 @@
+     return kIOReturnSuccess;
+ }
+ 
+-void AirPort_RTW89::ensurePciReady()
+-{
+-    if (!_pci)
+-        return;
++// TX6 board checks apply to both first probe and every radio restart.
++// Keep the original BAR mapping: the probe passes its address to the HAL.
++bool AirPort_RTW89::ensurePciReady()
++{
++    if (!_pci || !_pciOpen || !tx6wifi::matches(*_pci))
++        return false;
+     IOByteCount pmCap = 0;
+-    if (_pci->extendedFindPCICapability(kIOPCIPowerManagementCapability, &pmCap) && pmCap) {
+-        UInt16 pmcsr = _pci->extendedConfigRead16(pmCap + 4);
+-        if (pmcsr & 0x3) {
+-            LOG("device was in D%u, moving it to D0", pmcsr & 0x3);
+-            _pci->extendedConfigWrite16(pmCap + 4, pmcsr & ~0x3);
+-            IOSleep(20);
+-        }
+-    }
++    _pci->setProperty("TX6 WiFi Stage", "power-d0");
++    if (!_pci->extendedFindPCICapability(kIOPCIPowerManagementCapability, &pmCap) ||
++        pmCap < 0x40 || pmCap > 0xf8 || (pmCap & 3) ||
++        !tx6wifi::powerUp(*_pci, static_cast<uint32_t>(pmCap) + 4,
++                         [](unsigned ms) { IOSleep(ms); })) {
++        LOG("TX6 PCI power state unavailable or D0 transition timed out");
++        return false;
++    }
++    _pci->setProperty("TX6 WiFi Stage", "bar2");
+     _pci->setMemoryEnable(true);
++    if (!_mmio && !_probed)
++        _mmio = _pci->mapDeviceMemoryWithRegister(kIOPCIConfigBaseAddress2);
++    if (!_mmio || !_mmio->getVirtualAddress() || _mmio->getLength() < tx6wifi::kBarLength) {
++        LOG("TX6 BAR 2 missing or too short");
++        return false;
++    }
+     _pci->setBusMasterEnable(true);
++    const UInt16 cmd = _pci->configRead16(kIOPCIConfigCommand);
++    constexpr UInt16 required = kIOPCICommandMemorySpace | kIOPCICommandBusMaster;
++    if (cmd == 0xffff || (cmd & required) != required) {
++        LOG("TX6 PCI memory or bus mastering unavailable");
++        return false;
++    }
++    return true;
++}
++
++int AirPort_RTW89::radioUp()
++{
++    if (_halting) return -100;
++    if (_asleep) return -101;
++    if (!_probed || (!rtw89_glue_is_up() && !ensurePciReady())) return -102;
++    const int result = rtw89_glue_up();
++    _pci->setProperty("TX6 WiFi Stage", result ? "radio-start-failed" : "radio-started");
++    return result;
+ }
+ 
+ void AirPort_RTW89::sleepRadio()
+@@ -934,10 +963,10 @@
+     _asleep = false;
+     bringUp = _upBeforeSleep;
+     _wokeRadioOff = !bringUp;
+-    if (bringUp) {
+-        ensurePciReady();
++    if (_native)
++        nativeResetScanState();
++    if (bringUp)
+         ret = radioUp();
+-    }
+     IOLockUnlock(_commandLock);
+     clock_get_uptime(&end);
+     absolutetime_to_nanoseconds(end - start, &end);
+diff --git a/src/kext/AirPortRTW89.hpp b/src/kext/AirPortRTW89.hpp
+--- a/src/kext/AirPortRTW89.hpp
++++ b/src/kext/AirPortRTW89.hpp
+@@ -103,6 +103,7 @@
+     void nativeDriverAvailable(bool available);
+     void nativeNotifyDriverAvailable();
+     /* macOS asks again whether the radio is on */
++    void nativeResetScanState();
+     void nativePowerChanged();
+     static bool frontExpected();
+     int nativeRequest(bool isSet, int number, void *data);
+@@ -150,9 +151,9 @@
+                      uint8_t channel=0,int8_t rssi=0,uint64_t received_us=0);
+ #endif
+     static void backPower(void *ctx, bool on);
+-    void ensurePciReady();
++    bool ensurePciReady();
+     /* The radio on, unless the machine is going down or asleep. */
+-    int radioUp() { return _halting ? -100 : _asleep ? -101 : rtw89_glue_up(); }
++    int radioUp();
+     static IOReturn powerEvent(void *target, void *refCon, UInt32 messageType,
+                                IOService *provider, void *messageArgument, vm_size_t argSize);
+     void sleepRadio();
+diff --git a/src/kext/AirPortRTW89Native.cpp b/src/kext/AirPortRTW89Native.cpp
+--- a/src/kext/AirPortRTW89Native.cpp
++++ b/src/kext/AirPortRTW89Native.cpp
+@@ -13,6 +13,7 @@
+ #include "rtw89_chips.h"
+ #include "rtw89_driver_avail.hpp"
+ #include "rtw89_scan_ioctl.hpp"
++#include "TX6ScanPolicy.hpp"
+ #include "../rtw89_release.h"
+ 
+ #include <IOKit/80211/apple80211_ioctl.h>
+@@ -45,11 +46,15 @@
+     uint8_t scanOrder[128][6] = {};
+     unsigned int scanOrderLen = 0;
+     bool scanInProgress = false;
++    bool slicedInFlight = false;
+     bool scanBootstrapTried = false;
+     uint64_t awdlScansDeferred = 0;
+     uint64_t lastConnectedScan = 0;     /* uptime (ns) of the last scan while connected */
+-    uint64_t scanAskedAt = 0;           /* uptime (ns) of macOS's previous background scan request */
+-    uint64_t scanAskedFrames = 0;       /* data frames (tx+rx) at that request */
++    TX6ScanPolicy stationScan;
++    uint64_t scanDeferrals = 0;
++    uint64_t listRequests = 0;
++    uint64_t wildcardRequests = 0;
++    uint64_t explicitRequests = 0;
+     uint64_t scansHeldBusy = 0;         /* requests answered from the cache because the link was busy */
+     uint32_t authLower = APPLE80211_AUTHTYPE_OPEN;
+     uint32_t authUpper = APPLE80211_AUTHTYPE_NONE;
+@@ -504,18 +509,25 @@
+     nativeNotify(kNativeEventDriverAvailable);
+ }
+ 
+-void AirPort_RTW89::nativePowerChanged()
++// Called from wakeRadio under _commandLock, before availability is posted.
++// No call into the front is allowed while that lock is held.
++void AirPort_RTW89::nativeResetScanState()
+ {
+     if (_ns) {
+         /* Clear pre-sleep scan throttling so macOS reconnects immediately
+          * after S3 resume instead of waiting for a stale scan gap. */
+         _ns->scanInProgress = false;
+         _ns->scanBootstrapTried = false;
++        _ns->slicedInFlight = false;
+         _ns->lastConnectedScan = 0;
+-        _ns->scanAskedAt = 0;
++        _ns->stationScan = TX6ScanPolicy{};
+         _ns->driverAvailCapsPosts = 0;
+         _ns->lastDriverAvailPost = 0;
+     }
++}
++
++void AirPort_RTW89::nativePowerChanged()
++{
+     nativePost(APPLE80211_M_POWER_CHANGED);
+ }
+ 
+@@ -562,14 +574,21 @@
+         if (!front && wait > 100ULL * 1000 * 1000)
+             LOG("the front is installed but did not start within 30 s");
+     }
+-    if (!front || !name) {
++    if (!front || !name || front->getProvider() != _pci) {
+         OSSafeReleaseNULL(name);
+         OSSafeReleaseNULL(front);
+         return false;
+     }
+ 
+     _ns = new NativeState;
+-    _nativeCall = thread_call_allocate(nativeEventsCall, this);
++    _nativeCall = _ns ? thread_call_allocate(nativeEventsCall, this) : nullptr;
++    if (!_nativeCall) {
++        delete _ns;
++        _ns = nullptr;
++        name->release();
++        front->release();
++        return false;
++    }
+     back.version = RTW89_FRONT_API_VERSION;
+     back.ctx = this;
+     back.get_mac = backGetMac;
+@@ -592,7 +611,16 @@
+     name->release();
+     if (ret != kIOReturnSuccess) {
+         LOG("the front refused the connection: 0x%x", ret);
++        // The front may have queued work before it refused the connection.
++        _nativeClosing = true;
+         _native = false;
++        // Use the same public-KPI drain sequence as disconnectFront().
++        thread_call_cancel(_nativeCall);
++        IOSleep(10);
++        while (_nativeRunning)
++            IOSleep(1);
++        thread_call_free(_nativeCall);
++        _nativeCall = nullptr;
+         delete _ns;
+         _ns = nullptr;
+         front->release();
+@@ -1311,6 +1339,7 @@
+ 
+     for (waited = 0; rtw89_glue_scanning() && waited < 8000; waited += 100)
+         IOSleep(100);
++    _ns->slicedInFlight = false;
+     _ns->scanInProgress = true;
+     ret = rtw89_glue_scan_for(ssid, ssidLen);
+     if (ret) {
+@@ -1437,6 +1466,11 @@
+         else
+             ret = rtw89_glue_join_pmk(d->ad_ssid, d->ad_ssid_len, nullptr, pmk);
+     }
++    if (!ret) {
++        uint64_t now;
++        absolutetime_to_nanoseconds(mach_absolute_time(), &now);
++        _ns->stationScan.join(now, (uint64_t)link.tx_frames + link.rx_frames);
++    }
+     IOLockUnlock(_commandLock);
+     LOG("join requested by macOS (%s, upper auth 0x%x, %u-byte name): %d",
+         enterprise ? "802.1X" : !secure ? "open" :
+@@ -1626,10 +1660,8 @@
+ 
+         if (!isSet)
+             return kIOReturnUnsupported;
+-        /* a second request while one runs is answered by the same scan */
+-        if (_ns->scanInProgress)
+-            return kIOReturnSuccess;
+-        _ns->scanCursor = 0;
++        // Decide whether requests can be coalesced only after parsing
++        // the target and serializing with the hardware submission.
+         /*
+          * What was actually asked for. Until now the request was thrown away
+          * and every scan was a wildcard one: macOS says which network and
+@@ -1658,62 +1690,73 @@
+             }
+         }
+ 
+-        /* RTLAirLink: while an AWDL peer is configured, scans are thinned
+-         * like connected ones, so the radio keeps to the peer's windows. A
+-         * scan that names a network or channels is still always made. */
+-        bool awdlBusy=false;
+-        const bool awdlProtected=rtw89_glue_awdl_scan_protect(&awdlBusy);
+-        setProperty("OwlyNativeScanProtected",awdlProtected);
+-        setProperty("OwlyNativeScanBusy",awdlBusy);
+-        if ((link.state != RTW89_GLUE_LINK_DOWN || awdlProtected) && !wantSsidLen && !nWantFreqs) {
+-            /*
+-             * Connected (or with a real AWDL peer), and nothing in particular asked for: a real scan at
+-             * most every kConnectedScanGap, the firmware going back to the
+-             * access point's channel in between (rtw89's hw_scan with the
+-             * operating channel, as on Linux). Requests in between, and any
+-             * while joining, are answered from what has been heard. Without
+-             * the real ones a network that comes up later never appeared in
+-             * the list.
+-             *
+-             * A request that names a network or a channel never comes here:
+-             * it is asked for because something is expected to have just
+-             * appeared, which is exactly what the cache cannot know about.
+-             */
+-            uint64_t now;
+-
+-            absolutetime_to_nanoseconds(mach_absolute_time(), &now);
+-            const uint64_t frames = (uint64_t)link.tx_frames + link.rx_frames;
+-            const bool busy = isConnected(link) &&
+-                rtw89_station_scan_busy(now, _ns->scanAskedAt, frames, _ns->scanAskedFrames);
+-            _ns->scanAskedAt = now;
+-            _ns->scanAskedFrames = frames;
+-            if ((link.state!=RTW89_GLUE_LINK_DOWN && !isConnected(link)) ||
+-                owly_native_scan_cached(true,awdlProtected && awdlBusy,now,_ns->lastConnectedScan) ||
+-                rtw89_station_scan_cached(busy, now, _ns->lastConnectedScan)) {
+-                UInt32 result = 0;
+-                if (busy && !awdlProtected)
+-                    setProperty("RTW89ScansHeldBusy", ++_ns->scansHeldBusy, 64);
+-                if(awdlProtected) {
+-                    setProperty("OwlyNativeScansDeferred",++_ns->awdlScansDeferred,64);
+-                    _ns->scanBootstrapTried=true;
+-                }
+-                nativePost(APPLE80211_M_SCAN_DONE, &result, sizeof(result));
+-                return kIOReturnSuccess;
++        // An explicit name or single frequency can be a phone hotspot
++        // or a join probe. Never hold either one behind a station timer.
++        const bool broad = tx6_scan_broad(true, wantSsidLen, nWantFreqs);
++        const bool wildcard = !wantSsidLen && !nWantFreqs;
++        bool awdlBusy = false;
++        const bool awdlProtected = rtw89_glue_awdl_scan_protect(&awdlBusy);
++        setProperty("OwlyNativeScanProtected", awdlProtected);
++        setProperty("OwlyNativeScanBusy", awdlBusy);
++
++        IOLockLock(_commandLock);
++        if (_ns->scanInProgress) {
++            // A partial background slice cannot answer a new directed probe.
++            const bool retry = !broad && _ns->slicedInFlight;
++            IOLockUnlock(_commandLock);
++            return retry ? kIOReturnBusy : kIOReturnSuccess;
++        }
++        _ns->scanCursor = 0;
++        rtw89_glue_link(&link);
++        uint64_t now;
++        absolutetime_to_nanoseconds(mach_absolute_time(), &now);
++        const bool connected = isConnected(link);
++        const bool paced = (broad && connected) || (wildcard && awdlProtected);
++        TX6ScanPolicy::Decision hold = TX6ScanPolicy::Allow;
++        if (connected && broad)
++            hold = _ns->stationScan.evaluate(now, (uint64_t)link.tx_frames + link.rx_frames,
++                                             _ns->lastConnectedScan);
++        // Counts only. Do not expose SSIDs, BSSIDs or the channel list.
++        if (connected) {
++            setProperty("RTW89 Scan Requested Channels", (uint32_t)nWantFreqs, 32);
++            if (!broad)
++                setProperty("RTW89 Scan Explicit Requests", ++_ns->explicitRequests, 64);
++            else if (wildcard)
++                setProperty("RTW89 Scan Wildcard Requests", ++_ns->wildcardRequests, 64);
++            else
++                setProperty("RTW89 Scan List Requests", ++_ns->listRequests, 64);
++        }
++        const bool deferPeer = paced && awdlProtected &&
++            owly_native_scan_cached(true, awdlBusy, now, _ns->lastConnectedScan);
++        if ((broad && isJoining(link)) || deferPeer || hold != TX6ScanPolicy::Allow) {
++            UInt32 result = 0;
++            if (hold == TX6ScanPolicy::ModerateTraffic || hold == TX6ScanPolicy::HeavyTraffic)
++                setProperty("RTW89ScansHeldBusy", ++_ns->scansHeldBusy, 64);
++            if (deferPeer) {
++                setProperty("OwlyNativeScansDeferred", ++_ns->awdlScansDeferred, 64);
++                _ns->scanBootstrapTried = true;
+             }
+-            _ns->lastConnectedScan = now;
+-        }
++            setProperty("RTW89 Scan Deferrals", ++_ns->scanDeferrals, 64);
++            setProperty("RTW89 Scan Last Hold", (uint32_t)hold, 32);
++            IOLockUnlock(_commandLock);
++            // A post can synchronously re-enter us.
++            nativePost(APPLE80211_M_SCAN_DONE, &result, sizeof(result));
++            return kIOReturnSuccess;
++        }
++        _ns->slicedInFlight = connected && broad;
+         _ns->scanInProgress = true;
+-        IOLockLock(_commandLock);
+         if (wantSsidLen || nWantFreqs)
+             ret = rtw89_glue_scan_directed(wantSsidLen ? wantSsid : nullptr, wantSsidLen,
+                                            nWantFreqs ? wantFreqs : nullptr, nWantFreqs);
+         else
+             ret = rtw89_glue_scan();
++        if (ret)
++            _ns->scanInProgress = false;
++        else if (paced)
++            _ns->lastConnectedScan = now;
+         IOLockUnlock(_commandLock);
+-        if (ret) {
+-            _ns->scanInProgress = false;
++        if (ret)
+             return ret == -16 ? kIOReturnBusy : kIOReturnError;
+-        }
+         return kIOReturnSuccess;
+     }
+     case APPLE80211_IOC_SCANCACHE_CLEAR:
+@@ -1787,6 +1830,7 @@
+                 return 5; /* no new results; do not restart RF scan from GET */
+             }
+             if(awdlProtected)_ns->lastConnectedScan=now;
++            _ns->slicedInFlight = false;
+             _ns->scanInProgress = true;
+             IOLockLock(_commandLock);
+             ret = rtw89_glue_scan();
+diff --git a/src/kext/Info.plist b/src/kext/Info.plist
+--- a/src/kext/Info.plist
++++ b/src/kext/Info.plist
+@@ -32,8 +32,12 @@
+ 			<string>AirPort_RTW89</string>
+ 			<key>IOMatchCategory</key>
+ 			<string>AirPort_RTW89</string>
+-			<key>IOPCIMatch</key>
+-			<string>0xb85110ec 0x885210ec 0xa85a10ec 0xb85210ec 0xb85b10ec 0xb52010ec 0xc85210ec 0x892210ec 0x892b10ec 0x892d10ec 0x882d10ec 0x895d10ec</string>
++			<key>IOPCIPrimaryMatch</key>
++			<string>0xc85210ec</string>
++			<key>IOPCISecondaryMatch</key>
++			<string>0xe110105b</string>
++			<key>IOPCIClassMatch</key>
++			<string>0x02800001&amp;0xffffffff</string>
+ 			<key>IOProviderClass</key>
+ 			<string>IOPCIDevice</string>
+ 		</dict>
+diff --git a/src/kext/TX6Board.hpp b/src/kext/TX6Board.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/kext/TX6Board.hpp
+@@ -0,0 +1,34 @@
++// SPDX-License-Identifier: GPL-2.0
++// ASUS TX6 Pro / Foxconn RTL8852CE. Keep the PCI transition testable
++// without giving the test process any hardware access.
++#pragma once
++#include <stdint.h>
++
++namespace tx6wifi {
++constexpr uint32_t kCard = 0xc85210ec;
++constexpr uint32_t kSubsystem = 0xe110105b;
++constexpr uint32_t kClassRev = 0x02800001;
++constexpr uint32_t kBarLength = 0x100000;
++
++template<class PCI> bool matches(PCI &pci) {
++    return pci.configRead32(0x00) == kCard &&
++           pci.configRead32(0x2c) == kSubsystem &&
++           pci.configRead32(0x08) == kClassRev;
++}
++
++// Preserve the existing 20 ms settling period. Do not write a one to
++// PME_Status (W1C) or continue to DMA after a failed config read.
++template<class PCI, class Delay>
++bool powerUp(PCI &pci, uint32_t pmcsr, Delay delay) {
++    const uint16_t old = pci.extendedConfigRead16(pmcsr);
++    if (old == 0xffff) return false;
++    if ((old & 3) == 0) return true;
++    pci.extendedConfigWrite16(pmcsr, old & ~0x8003u);
++    for (unsigned i = 0; i < 5; ++i) {
++        delay(20);
++        if (!(pci.extendedConfigRead16(pmcsr) & 3) && matches(pci))
++            return true;
++    }
++    return false;
++}
++}
+diff --git a/src/kext/TX6ScanPolicy.hpp b/src/kext/TX6ScanPolicy.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/kext/TX6ScanPolicy.hpp
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: GPL-2.0
++#pragma once
++#include <stdint.h>
++#include "owly_native_scan_policy.h"
++#include "tx6_scan_window.h"
++
++// S1: requests arrive at irregular intervals. Measure the station's data
++// traffic between requests, never count a cache hit as a hardware scan.
++struct TX6ScanPolicy {
++    uint64_t joinedAt = 0;
++    uint64_t sampleAt = 0;
++    uint64_t sampleFrames = 0;
++    uint64_t lastRate = 0;
++
++    void join(uint64_t now, uint64_t frames) {
++        joinedAt = sampleAt = now;
++        sampleFrames = frames;
++        lastRate = 0;
++    }
++
++    enum Decision { Allow, Cooldown, ModerateTraffic, HeavyTraffic };
++
++    Decision evaluate(uint64_t now, uint64_t frames, uint64_t lastStarted) {
++        const uint64_t reference = lastStarted > joinedAt ? lastStarted : joinedAt;
++        const bool fresh = sampleAt && now >= sampleAt && frames >= sampleFrames;
++        const uint64_t delta = fresh ? frames - sampleFrames : 0;
++        const uint64_t elapsed = fresh ? now - sampleAt : 0;
++        // Short request bursts should not turn sub-millisecond jitter into
++        // a spurious high rate. Accumulate at least one second of traffic.
++        if (!fresh || elapsed >= 1000000000ULL) {
++            // A pair of 32-bit frame totals times 1e9 fits in uint64_t.
++            lastRate = fresh ? (delta * 1000000000ULL) / elapsed : 0;
++            sampleAt = now;
++            sampleFrames = frames;
++        }
++        if (!reference || now < reference) return Allow;
++        const uint64_t age = now - reference;
++        if (age < OWLY_NATIVE_SCAN_GAP_NS) return Cooldown;
++        // A quick repeat must not bypass a hold from the previous sample.
++        const uint64_t fps = lastRate;
++        if (fps >= RTW89_SCAN_BUSY_FPS && age < RTW89_SCAN_BUSY_MAX_NS)
++            return HeavyTraffic;
++        if (fps >= 8 && age < 90000000000ULL)
++            return ModerateTraffic;
++        return Allow;
++    }
++};
+diff --git a/tests/BoardTest.cpp b/tests/BoardTest.cpp
+new file mode 100644
+--- /dev/null
++++ b/tests/BoardTest.cpp
+@@ -0,0 +1,51 @@
++// SPDX-License-Identifier: GPL-2.0
++#include "../src/kext/TX6Board.hpp"
++#include <cassert>
++#include <cstdio>
++
++struct Config {
++    uint32_t pci = 0xc85210ec, sub = 0xe110105b, rev = 0x02800001;
++    uint16_t status = 0x8103, sent = 0;
++    unsigned reads = 0, writes = 0, elapsed = 0, readyAt = 60;
++    uint32_t configRead32(unsigned offset) {
++        return offset == 0 ? pci : offset == 0x2c ? sub : offset == 8 ? rev : ~0u;
++    }
++    uint16_t extendedConfigRead16(unsigned offset) {
++        assert(offset == 0x44);
++        ++reads;
++        return elapsed >= readyAt ? 0x100 : status;
++    }
++    void extendedConfigWrite16(unsigned offset, uint16_t value) {
++        assert(offset == 0x44);
++        sent = value;
++        ++writes;
++    }
++    bool run() {
++        return tx6wifi::powerUp(*this, 0x44, [this](unsigned t) { elapsed += t; });
++    }
++};
++
++int main() {
++    Config pci;
++    assert(tx6wifi::matches(pci));
++    assert(pci.run() && pci.sent == 0x0100 && pci.writes == 1 && pci.elapsed == 60);
++    pci = {};
++    pci.status = 0x8100;
++    assert(pci.run() && !pci.elapsed && !pci.writes);
++    pci = {};
++    pci.status = 0xffff;
++    assert(!pci.run() && !pci.writes);
++    pci = {};
++    pci.readyAt = 120;
++    assert(!pci.run() && pci.elapsed == 100 && pci.writes == 1);
++    pci = {};
++    pci.pci = 0x816810ec;
++    assert(!tx6wifi::matches(pci));
++    pci = {};
++    pci.sub = 0x54711a3b;
++    assert(!tx6wifi::matches(pci) && !pci.run());
++    pci = {};
++    pci.rev = 0x02800002;
++    assert(!tx6wifi::matches(pci));
++    puts("PASS: TX6 identity, D0, delayed D3 exit, PME, disconnected card and timeout");
++}
+diff --git a/tools/hosttest/fakechip_core.c b/tools/hosttest/fakechip_core.c
+--- a/tools/hosttest/fakechip_core.c
++++ b/tools/hosttest/fakechip_core.c
+@@ -14,7 +14,22 @@
+ #define rtw89_chip_info_setup rtw89_real_chip_info_setup
+ #define rtw89_core_start rtw89_real_core_start
+ #define rtw89_core_stop rtw89_real_core_stop
++#include "core.h"
++/* Test process only. 8852C asks hardware to insert the CCMP header.
++ * Pass the actual descriptor's PN to the simulated AP before DMA takes
++ * ownership. Do not generate a second PN or modify the transmitted skb. */
++extern void tx6_observe_ccmp(const u8 *, size_t, const u8 *, u8);
++static int tx6_write(struct rtw89_dev *dev, struct rtw89_core_tx_request *req)
++{
++    const struct rtw89_tx_desc_info *desc = &req->desc_info;
++    if (dev->chip->chip_id == RTL8852C && desc->sec_en &&
++        desc->sec_type == RTW89_SEC_KEY_TYPE_CCMP128 && desc->wp_offset == 1)
++        tx6_observe_ccmp(req->skb->data, req->skb->len, desc->sec_seq, desc->sec_keyid);
++    return rtw89_hci_tx_write(dev, req);
++}
++#define rtw89_hci_tx_write tx6_write
+ #include "rtw89_core_wrap.c"
++#undef rtw89_hci_tx_write
+ #undef rtw89_chip_info_setup
+ #undef rtw89_core_start
+ #undef rtw89_core_stop
+diff --git a/tools/hosttest/host_main.c b/tools/hosttest/host_main.c
+--- a/tools/hosttest/host_main.c
++++ b/tools/hosttest/host_main.c
+@@ -291,6 +291,7 @@
+         memcpy(sta_rx.frame, frame, len);
+ }
+ 
++static bool tx6_hw_header;
+ static void ap_tx_tap(const uint8_t *frame, size_t len)
+ {
+     static const uint8_t llc[8] = { 0xaa, 0xaa, 0x03, 0x00, 0x00, 0x00, 0x88, 0x8e };
+@@ -377,7 +378,7 @@
+         if (len <= sizeof(ap.data)) {
+             memcpy(ap.data, frame, len);
+             ap.data_len = len;
+-            ap.data_count++;
++            __atomic_add_fetch(&ap.data_count, 1, __ATOMIC_RELEASE);
+         }
+         return;
+     }
+@@ -387,6 +388,41 @@
+     memcpy(ap.eapol, frame + hdrlen + 8, ap.eapol_len);
+     ap.eapol_protected = prot;
+     ap.eapol_count++;
++}
++
++/* Leave the ordinary tap alone except for data whose header is filled
++ * later by 8852C. Recreate that header from the driver's TX descriptor
++ * in a test-local copy, retaining all the original AP assertions. */
++static void tx6_data_tap(const uint8_t *frame, size_t len)
++{
++    if (!tx6_hw_header || len < 2 || !(frame[1] & 0x40))
++        ap_tx_tap(frame, len);
++}
++
++void tx6_observe_ccmp(const uint8_t *frame, size_t len, const uint8_t *pn, uint8_t key)
++{
++    uint8_t packet[sizeof(ap.data)];
++    if (!tx6_hw_header || len < 24 || len > sizeof(packet)-8 ||
++        (frame[0] & 0x0c) != 8 || !(frame[1] & 0x40))
++        return;
++    size_t offset = (frame[0] & 0x80) ? 26 : 24;
++    if (len < offset) return;
++    memcpy(packet, frame, offset);
++    uint8_t *iv = packet + offset;
++    iv[0] = pn[0]; iv[1] = pn[1]; iv[2] = 0; iv[3] = 0x20 | (key << 6);
++    memcpy(iv + 4, pn + 2, 4);
++    memcpy(iv + 8, frame + offset, len - offset);
++    ap_tx_tap(packet, len + 8);
++}
++
++static bool ap_wait_data(int count)
++{
++    for (int i = 0; i < 1000; ++i) {
++        if (__atomic_load_n(&ap.data_count, __ATOMIC_ACQUIRE) >= count)
++            return true;
++        usleep(1000);
++    }
++    return false;
+ }
+ 
+ static int ap_wait_eapol(int count)
+@@ -705,9 +741,9 @@
+     eth[12] = 0x08; eth[13] = 0x00;
+     memcpy(eth + 14, test_ip, sizeof(test_ip));
+     pn = ap.eapol_pn;
+-    n = ap.data_count;
++    n = __atomic_load_n(&ap.data_count, __ATOMIC_ACQUIRE);
+     EXPECT(sta_tx(eth, sizeof(eth)) == 0);
+-    EXPECT(ap.data_count == n + 1);
++    EXPECT(ap_wait_data(n + 1) && __atomic_load_n(&ap.data_count, __ATOMIC_ACQUIRE) == n + 1);
+     /* QoS data to the DS, protected; receiver the AP, source us, destination the peer */
+     EXPECT(f[0] == 0x88 && f[1] == 0x41);
+     EXPECT(!memcmp(f + 4, ap_mac, 6) && !memcmp(f + 10, sta_mac, 6) && !memcmp(f + 16, peer_mac, 6));
+@@ -718,10 +754,12 @@
+     EXPECT(ap.data_len == 34 + 8 + sizeof(test_ip) && !memcmp(f + 42, test_ip, sizeof(test_ip)));
+     /* sequence numbers count per TID */
+     EXPECT(sta_tx(eth, sizeof(eth)) == 0);
++    EXPECT(ap_wait_data(n + 2));
+     EXPECT((f[22] >> 4 | f[23] << 4) == 1 && (f[26] | f[27] << 8) == (int)pn + 2);
+     /* an 802.3 frame (a length instead of a type) keeps its own LLC header */
+     eth[12] = 0x00; eth[13] = sizeof(test_ip);
+     EXPECT(sta_tx(eth, sizeof(eth)) == 0);
++    EXPECT(ap_wait_data(n + 3));
+     EXPECT((f[24] & 0x0f) == 0 && ap.data_len == 34 + sizeof(test_ip) &&
+            !memcmp(f + 34, test_ip, sizeof(test_ip)));
+     /* frames that are not from this interface are not sent */
+@@ -1369,7 +1407,7 @@
+ 
+             EXPECT(sret == 0 || sret == -11);   /* Linux's EAGAIN, not macOS's 35 */
+             rtw89_glue_link(&link);
+-            EXPECT(link.last_scan_channels >= 1 && link.last_scan_channels <= 8);
++            EXPECT(link.last_scan_channels >= 1 && link.last_scan_channels <= 2);
+             if (!sret)
+                 rtw89_glue_test_scan_done();
+         }
+@@ -2094,7 +2132,7 @@
+ 
+ #define EXPECT(cond) do { if (!(cond)) { failures++; printf("== FAIL %s\n", #cond); } } while (0)
+     rtw89_mlme_set_tx_tap(ap_tx_tap);
+-    rtw89_data_set_tx_tap(ap_tx_tap);
++    rtw89_data_set_tx_tap(tx6_data_tap);
+     /* each of these looks at what one join does; coming back by itself has
+      * its own test at the end */
+     rtw89_glue_set_rejoin(false);
+@@ -2327,15 +2365,18 @@
+     EXPECT(dual_join("dualban4", -1) == 2437);
+     EXPECT(link_state() == RTW89_GLUE_LINK_DOWN);
+ 
+-    /* the same AP on 160 MHz (channels 36-64, centre 50): this card stays in
+-     * the 80 MHz half that has the control channel */
++    /* 8852C can use all 160 MHz. 8852B uses the primary half. */
+     ap5_ies[AP5_VHT_OPER + 2] = 2;
+     ap5_ies[AP5_VHT_OPER + 3] = 50;
+     ap_send_beacon();
+     EXPECT(join_testnet(AP_PASSWORD, 0));
+     EXPECT(wait_link(RTW89_GLUE_LINK_ASSOCIATED));
+     rtw89_glue_link(&link);
+-    EXPECT(link.width == 80 && link.center_freq == 5210 && link.mode == 2);
++    if (tx6_hw_header) {
++        EXPECT(link.width == 160 && link.center_freq == 5250 && link.mode == 2);
++    } else {
++        EXPECT(link.width == 80 && link.center_freq == 5210 && link.mode == 2);
++    }
+     rtw89_glue_leave();
+ 
+     /* VHT operation that contradicts the HT element (an 80 MHz channel the
+@@ -2371,11 +2412,14 @@
+     rtw89_glue_link(&link);
+     EXPECT(link.width == 80 && link.center_freq == 5210 && link.mode == 3 && link.nss == 2);
+     {
+-        /* our HE capabilities: no PPE thresholds, rates for 80 MHz only, and
+-         * of the widths 40/80 MHz on 5 GHz alone */
++        /* 8852C adds another pair of rate maps for 160 MHz. */
+         const uint8_t *he = sta_assoc_ext_ie(35);
+ 
+-        EXPECT(he && he[1] == 22 && he[3 + 6] == 0x04);
++        if (tx6_hw_header) {
++            EXPECT(he && he[1] == 26 && he[3 + 6] == 0x0c);
++        } else {
++            EXPECT(he && he[1] == 22 && he[3 + 6] == 0x04);
++        }
+         EXPECT(he && he[3 + 17] == 0xfa && he[3 + 18] == 0xff);
+         EXPECT(sta_assoc_ie(191) != NULL);
+     }
+@@ -2870,6 +2914,16 @@
+     /* another chip's PCI ID (hex), for the dead-device rounds */
+     if (argc > 3)
+         dev.device = (uint16_t)strtoul(argv[3], NULL, 16);
++    /* TX6: use the subsystem and revision observed on the ASUS board. */
++    if (dev.device == 0xc852) {
++        tx6_hw_header = expect_ok && !strcmp(argv[2], "ok");
++        dev.subsystem_vendor = 0x105b;
++        dev.subsystem_device = 0xe110;
++        dev.revision = 1;
++        cfg[0x08] = dev.revision;
++        cfg[0x2c] = 0x5b; cfg[0x2d] = 0x10;
++        cfg[0x2e] = 0x10; cfg[0x2f] = 0xe1;
++    }
+     /* the 6 GHz and 802.11be test alone, once, as a chip that has them */
+     if (argc > 2 && !strcmp(argv[2], "wide")) {
+         wide_mode = 1;
