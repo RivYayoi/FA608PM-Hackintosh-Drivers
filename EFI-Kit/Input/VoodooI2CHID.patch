@@ -1,0 +1,9 @@
+--- a/VoodooI2CHID.kext/Contents/Info.plist
++++ b/VoodooI2CHID.kext/Contents/Info.plist
+@@ -88,4 +88,6 @@
+ 				<key>compatible</key>
+ 				<string>PNP0C50</string>
++				<key>i2cAddress</key>
++				<integer>21</integer>
+ 			</dict>
+ 			<key>IOProviderClass</key>

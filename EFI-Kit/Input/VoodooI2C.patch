@@ -1,0 +1,12 @@
+--- a/VoodooI2C.kext/Contents/Info.plist
++++ b/VoodooI2C.kext/Contents/Info.plist
+@@ -517,4 +517,9 @@
+ 		<key>VoodooI2CACPIAmdWtController</key>
+ 		<dict>
++			<key>IOPropertyMatch</key>
++			<dict>
++				<key>_UID</key>
++				<string>3</string>
++			</dict>
+ 			<key>AccessIntrMaskWorkaround</key>
+ 			<true/>

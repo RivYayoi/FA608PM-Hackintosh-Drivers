@@ -1,4 +1,8 @@
-# ASUS FA608PM 黑苹果驱动与修复
+# ASUS FA608PM 黑苹果 EFI 与驱动修复
+
+**[下载脱敏 EFI 套件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r1/FA608PM-EFI-1.0.9.zip) · [同机型使用说明](EFI-Kit/README.md) · [查看配置](EFI/OC/config.plist)**
+
+OpenCore 1.0.9 DEBUG，保留 30 秒倒计时。先用 `EFI-Kit/prepare.py` 在本地补全组件，填写自己的三码和 ROM，再用备用 U 盘试启动。仓库中的 `EFI/` 是脱敏模板，不能直接覆盖内置 EFI。双屏还依赖 macOS 中已安装的图形驱动。
 
 这份仓库记录华硕天选 6 Pro（FA608PM）上实际使用的两项修复，**RTL8852CE 无线联网**和 **RTX 5060 Laptop 搭配 Radeon 610M 的双屏镜像**。有线网卡单独打包。每个下载包都有文件清单、校验值和对应源码或补丁。
 
@@ -24,8 +28,8 @@
 
 ## 哪些功能还未确认
 
-- **蓝牙**（USB `0489:E122`）曾记录到扫描活动，配对、音频和长时间开启仍待确认。本次不发布蓝牙驱动。
+- **蓝牙**（USB `0489:E122`）曾记录到扫描活动，配对、音频和长时间开启仍待确认。EFI 沿用本机蓝牙配置，未单独发布稳定版。
 - **触控板**当前限制了 I²C 控制器匹配，内置触控板未接管。[隔离记录](Notes.md)解释了具体条件。请勿据此判断多点触控可用。
 - **显示**在外屏 180 Hz 时曾出现内屏延迟。单内屏冷启动、热插拔、睡眠唤醒均未纳入这次可用范围。
 
-仓库不含整套 EFI、机器身份、NVRAM 导出、无线网络信息、系统日志或 Apple 系统驱动。各目录沿用各自上游许可。显卡部分仅限非商业用途，详见 [Display/LICENSE](Display/LICENSE) 和 [第三方声明](Display/NOTICE)。
+公开模板不含本机身份、NVRAM 导出、无线网络信息、系统日志、Windows 引导或 Apple 系统驱动。各组件沿用各自上游许可。显卡部分及 EFI 所含的 1401 工具仅限非商业用途，详见 [Display/LICENSE](Display/LICENSE) 和 [EFI 来源](EFI-Kit/ORIGINS.md)。

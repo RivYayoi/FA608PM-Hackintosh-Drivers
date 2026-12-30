@@ -1,0 +1,8 @@
+Local TX6 RTL8852CE build. GPL-2.0. 2026-12-30
+Upstream: https://github.com/FranciumOS-org/AirPort_RTW89/tree/v0.8.5-BETA
+Board adaptation: https://github.com/SXM081115/TX6-RTL8852CE/tree/a741436a557e78bc6eb8b12de5e75191392194c3/WiFi
+Local changes: adapt PCI checks to 0.8.5 power lifecycle, serialize initial radio setup and drain failed frontend callbacks. No extra bridge.
+Original TX6 port patch SHA256 a854d0c4c3667aed9cd8a8bbfc1e1cb34f524563a5feb2b59d775416b8711e9e
+Local S1 scan policy. Connected discovery uses bounded channel slices and paced requests. No firmware alteration.
+S1-on-TX6-0.8.5.patch SHA256 b3f311e30d81c15df3c4fc729b11cece3a2397933ff8dd035120bd896d5d90ef
+S1-on-RTW89-0.8.5.patch SHA256 fbfb3dd368d2b652c2f41892def8f20b562070474e87a42dafd7f543cb680222
