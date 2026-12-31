@@ -1,6 +1,6 @@
 # ASUS FA608PM 黑苹果 EFI 与驱动修复
 
-**[下载一键版 ZIP（Windows / macOS）](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r2/FA608PM-OneClick.zip) · [双击说明和常见问题](EFI-Kit/OneClick/) · [硬件与系统要求](EFI-Kit/README.md) · [查看配置](EFI/OC/config.plist)**
+**[下载一键版 ZIP（Windows / macOS）](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r3/FA608PM-OneClick.zip) · [双击说明和常见问题](EFI-Kit/OneClick/) · [硬件与系统要求](EFI-Kit/README.md) · [查看配置](EFI/OC/config.plist)**
 
 ### 第一次生成 EFI
 
@@ -10,7 +10,7 @@
 
 双屏版 `FA608PM-USB/Hybrid/EFI` 需要已安装的[配套显卡驱动](Display/)。脚本只在本地生成目录，不改内置引导。仓库 `EFI/` 是空白模板，**生成后的 EFI 含私人身份，请勿上传**。配置沿用原机放宽的系统保护设置，使用前先备份。
 
-[一键版校验值与源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r2) · [手动版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r1/FA608PM-EFI-1.0.9.zip)
+[一键版校验值与源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r3) · [手动版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r3/FA608PM-EFI-1.0.9.zip)
 
 ## 实机环境
 
@@ -18,7 +18,7 @@
 
 实机环境为 Ryzen 9 8940HX、macOS Tahoe 26.7.5（25G450）、Darwin `25.6.0` 和 OpenCore 1.0.9。其他系统构建、网卡子系统 ID 和面板布线需要另行验证。
 
-仓库模板与 `EFI/OC/config.plist` 已于 **2026-12-31** 同步到本机当前在用的 EFI：22 个顶层 Kext、29 个启用条目、6 张 SSDT 和两条 ACPI 修正补丁、5 项 UEFI 驱动、USB 端口映射（`UTBMap.kext`）以及 CPU 名称参数 `revpatch=sbvmm,cpuname`。发布页的一键版 ZIP 仍是 `efi-1.0.9-r2` 构建；如需同步后的模板，请用仓库源码运行 `EFI-Kit/prepare.py`，或按[一键版说明](EFI-Kit/OneClick/README.md#校验范围与构建)重新打包。
+仓库模板与 `EFI/OC/config.plist` 已于 **2026-12-31** 同步到本机当前在用的 EFI：22 个顶层 Kext、29 个启用条目、6 张 SSDT 和两条 ACPI 修正补丁、5 项 UEFI 驱动、USB 端口映射（`UTBMap.kext`）以及 CPU 名称参数 `revpatch=sbvmm,cpuname`。发布页的 `efi-1.0.9-r3` 一键版与手动版 ZIP 均基于同步后的模板构建，上一版 `efi-1.0.9-r2` 保留原样。
 
 ## 下载
 

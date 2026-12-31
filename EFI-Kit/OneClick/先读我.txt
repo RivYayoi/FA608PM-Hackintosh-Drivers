@@ -26,8 +26,8 @@ FA608PM  |  OpenCore 1.0.9  |  一键生成私人 EFI
    新身份未向 Apple 查询，不保证未被使用。不要上传生成的目录、配置或敏感截图。
 
 完整说明与旧身份迁移
-https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/tree/efi-1.0.9-r2/EFI-Kit/OneClick
+https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/tree/efi-1.0.9-r3/EFI-Kit/OneClick
 驱动源码和校验文件
-https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r2
+https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r3
 许可见 Kit/Licenses。本套件含限非商业用途的工具。
 Required Notice: Copyright (c) 2026 NullMoth Systems (https://nullmothsystems.com)

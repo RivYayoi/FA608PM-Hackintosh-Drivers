@@ -1,6 +1,6 @@
 # FA608PM 一键生成 EFI
 
-**[下载 FA608PM-OneClick.zip](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r2/FA608PM-OneClick.zip)**　[发布页与 SHA-256](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r2)　[核对机型](../README.md)
+**[下载 FA608PM-OneClick.zip](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r3/FA608PM-OneClick.zip)**　[发布页与 SHA-256](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r3)　[核对机型](../README.md)
 
 适用于华硕天选 6 Pro **FA608PM、Ryzen 9 8940HX（16 核）、RTX 5060 Laptop + Radeon 610M**。原机系统为 macOS Tahoe 26.7.5（25G450），内核为 `25.6.0`。S1 无线驱动针对 RTL8852CE `10EC:C852 / 105B:E110 / Rev 01`。其他 CPU、系统版本和网卡需要单独核对。
 
@@ -57,7 +57,7 @@
 | 提示原配置变动或缺失 | 先备份已有 EFI。恢复原有两份配置及说明，或用手动版迁移自己的身份。不要为处理下载错误而更换三码 |
 | 找不到 macOS、黑屏或无线未加载 | 查看[机型排障说明](../README.md#5-模式和故障处理)，先使用原有引导恢复 |
 
-校验下载包时，可在 Windows PowerShell 使用 `Get-FileHash .\FA608PM-OneClick.zip -Algorithm SHA256`，macOS 使用 `shasum -a 256 FA608PM-OneClick.zip`，与[发布校验文件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r2/SHA256SUMS)中同名文件的值比较。
+校验下载包时，可在 Windows PowerShell 使用 `Get-FileHash .\FA608PM-OneClick.zip -Algorithm SHA256`，macOS 使用 `shasum -a 256 FA608PM-OneClick.zip`，与[发布校验文件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r3/SHA256SUMS)中同名文件的值比较。
 
 ## 校验范围与构建
 
@@ -81,7 +81,7 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -buildvcs=false -trimpath -ldfla
 python3 package.py --bin build --oc OpenCore-1.0.9-DEBUG.zip --goroot "$(go env GOROOT)" --out FA608PM-OneClick.zip
 ~~~
 
-`macserial` 和 `ocvalidate` 取自 [OpenCorePkg 6d8490d](https://github.com/acidanthera/OpenCorePkg/tree/6d8490d3236ad27d5b39063e0ebb55a79272d7a4/Utilities)。[驱动源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r2/FA608PM-EFI-Sources.zip)与[组件来源和许可](../ORIGINS.md)另附。包内 `Kit/Licenses` 保留第三方声明及 Go 许可。含限非商业用途的 1401 工具。
+`macserial` 和 `ocvalidate` 取自 [OpenCorePkg 6d8490d](https://github.com/acidanthera/OpenCorePkg/tree/6d8490d3236ad27d5b39063e0ebb55a79272d7a4/Utilities)。[驱动源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r3/FA608PM-EFI-Sources.zip)与[组件来源和许可](../ORIGINS.md)另附。包内 `Kit/Licenses` 保留第三方声明及 Go 许可。含限非商业用途的 1401 工具。
 
 Required Notice: Copyright (c) 2026 NullMoth Systems (https://nullmothsystems.com)
 </details>

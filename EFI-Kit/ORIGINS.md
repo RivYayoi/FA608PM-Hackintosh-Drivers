@@ -12,7 +12,7 @@
 
 ## 对应源码及许可
 
-[下载本版配套源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r1/FA608PM-EFI-Sources.zip) · [补全来源及逐文件 SHA-256](sources.json)
+[下载本版配套源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r3/FA608PM-EFI-Sources.zip) · [补全来源及逐文件 SHA-256](sources.json)
 
 | 内容 | 对应上游及说明 |
 | --- | --- |

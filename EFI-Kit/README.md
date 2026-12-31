@@ -1,6 +1,6 @@
 # FA608PM 同机型使用说明
 
-[下载一键版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r2/FA608PM-OneClick.zip) · [一键版说明](OneClick/) · [发行页与校验文件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r2) · [组件来源与许可](ORIGINS.md)
+[下载一键版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r3/FA608PM-OneClick.zip) · [一键版说明](OneClick/) · [发行页与校验文件](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/tag/efi-1.0.9-r3) · [组件来源与许可](ORIGINS.md)
 
 **适合已有 macOS 和可用回退入口、想用 U 盘测试这套配置的 FA608PM 用户。** 先接上外屏和 USB 鼠标，保留原机能启动的 EFI。仓库里的 `EFI` 还缺少本地补全的文件和四项机器身份。请先按下面的步骤生成私人副本。
 
@@ -25,7 +25,7 @@
 
 ### 手动版与已有身份迁移
 
-以下命令对应[手动版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r1/FA608PM-EFI-1.0.9.zip)或[本版仓库源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/archive/refs/tags/efi-1.0.9-r2.zip)。本版源码含改进的下载重试、UUID 校验和隐私报错处理。
+以下命令对应[手动版 ZIP](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/releases/download/efi-1.0.9-r3/FA608PM-EFI-1.0.9.zip)或[本版仓库源码](https://github.com/RivYayoi/FA608PM-Hackintosh-Drivers/archive/refs/tags/efi-1.0.9-r3.zip)。本版源码含下载重试、UUID 校验和隐私报错处理。
 
 解压后进入能同时看到 `EFI` 和 `EFI-Kit` 的目录。使用 Python 3.9 或更高版本，无需安装第三方包、管理员权限或挂载系统分区。请在普通文件夹中运行。工具只生成一个新目录，不会写入现有 EFI、NVRAM、BCD 或启动顺序。
 
