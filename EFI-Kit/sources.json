@@ -114,8 +114,7 @@
       "sha256": "c315a3a5acfd496dd97d0d19b4fbd1d487103d2fd541c5651583d4c9cebcfe07",
       "members": {
         "OC/Kexts/USBToolBox.kext/Contents/Info.plist": "USBToolBox.kext/Contents/Info.plist",
-        "OC/Kexts/USBToolBox.kext/Contents/MacOS/USBToolBox": "USBToolBox.kext/Contents/MacOS/USBToolBox",
-        "OC/Kexts/UTBDefault.kext/Contents/Info.plist": "UTBDefault.kext/Contents/Info.plist"
+        "OC/Kexts/USBToolBox.kext/Contents/MacOS/USBToolBox": "USBToolBox.kext/Contents/MacOS/USBToolBox"
       }
     },
     {
@@ -198,7 +197,6 @@
     "OC/Kexts/TX6BTCompat.kext/Contents/MacOS/TX6BTCompat": "3ab7ee7976b5d665a751449f148741186c00b23552ec35a334b297ffa37f11fe",
     "OC/Kexts/USBToolBox.kext/Contents/Info.plist": "f6095d4d3b026aa05169a71b32313d343ab4ac114a2be667dd64479d6643cab3",
     "OC/Kexts/USBToolBox.kext/Contents/MacOS/USBToolBox": "c5c8dc205a079ee3f90b7875fb5ff622e4f15d32f29cf519123dab2822c422b7",
-    "OC/Kexts/UTBDefault.kext/Contents/Info.plist": "e831e8bc5b05d8ca6283909413368e1e5f12d7cd8473600fa3b9cc634157582a",
     "OC/Kexts/VirtualSMC.kext/Contents/Info.plist": "10d7d70ed70b73e168250ace07faed7c881f7487cd24eea6bda871238f93a0b1",
     "OC/Kexts/VirtualSMC.kext/Contents/MacOS/VirtualSMC": "e73cf8a48cfc84f0c434ac36ae006b8b6738ac7c7ec99edc21cd83ce56378569",
     "OC/Kexts/VoodooI2C.kext/Contents/Info.plist": "942a4e23d04550ab6af845bd8315c8f9f015d07a593095aeec0316fb1fdba9fc",
@@ -287,6 +285,7 @@
     "OC/Resources/Label/Windows.l2x": "c64885a9f5b7717321a49927de98f14d19cbb7ae121a1d0f9f62d7d74daf43e0",
     "OC/Resources/Label/Windows.lbl": "a19afffbcff69562165a6ec37125f07b140dc58f0f14d1522c326c5cab3c09b3",
     "OC/Tools/NullMothSafe.efi": "54f03812a91bed6ec7ad755554c520316443c8e08f755d25420f289cb2e9d734",
-    "OC/config.plist": "e3d47e328cc744ece70fc6c97643003c5295edd453c6411363726adb3d5fa41a"
+    "OC/config.plist": "3a167b23d97a2dac1fc091e37d127f0b6a0d511aa108910e63780ca857b00b47",
+    "OC/Kexts/UTBMap.kext/Contents/Info.plist": "7abf12ac05a9de0ee32a85c30b9f973be8fddd40354fbd84e780a27744186a70"
   }
 }

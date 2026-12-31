@@ -7,7 +7,7 @@ import subprocess
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-LOCK = '6333497efe16b9b8659c7bdd5e46a5cd357ac774c540a0d77d9d565dfa43a384'
+LOCK = 'cc634788cd121c52659722f0af4f40e78400264386e5d32c5858c78f98b81c6b'
 OC = '68ac1c968de5122a815cd6f320c7fa6e85cf18002bf7a5499c2d2b0a9bd562ac'
 
 

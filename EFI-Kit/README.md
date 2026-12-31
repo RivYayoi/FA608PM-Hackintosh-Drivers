@@ -17,6 +17,8 @@
 
 这是从实机的 `EFI/OC` 整理出的 **OpenCore 1.0.9 DEBUG** 配置。安全相关设置也沿用了原机，包括 `SecureBootModel=Disabled`、`csr-active-config=430A0000` 和放宽 AMFI 检查的启动参数。这些设置会降低部分系统保护，使用前请评估风险。它们与电脑固件中的 Secure Boot 开关是不同设置。参见 [OpenCore 配置说明](https://github.com/acidanthera/OpenCorePkg/blob/6d8490d3236ad27d5b39063e0ebb55a79272d7a4/Docs/Configuration.tex)和 [Apple 对系统完整性保护的说明](https://support.apple.com/102149)。
 
+模板已同步到 2026-12-31 实机在用的配置，另含本机维护加入的两条 ACPI 补丁（`EXTGPP00` 的 `GPP0._PRW` 重命名、`Notebook` 的 `UAT2` 初始化）、CPU 名称参数 `revpatch=sbvmm,cpuname` 和按本机端口整理的 `UTBMap.kext` USB 映射。两条补丁按当前固件表精确匹配，固件更新后需要重新核对；USB 映射对应本机三个控制器和九个根端口。详见[仍待验证的项目](../Notes.md)。
+
 ## 2. 生成副本
 
 **新机器推荐双击生成。** 完整解压一键版到单独的私人目录。Windows 双击 `Windows-一键生成.cmd`，macOS 双击 `macOS-一键生成.command`。首次需要联网，程序会补全、生成三码和 ROM、回读文件，并自动运行两次 `ocvalidate`。这条路径无需安装 Python，完成后直接按[一键版说明](OneClick/)试启动。外屏和双屏配置都已生成，不必重复第 3、4 节的编辑和命令。

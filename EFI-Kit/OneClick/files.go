@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const lockHash = "6333497efe16b9b8659c7bdd5e46a5cd357ac774c540a0d77d9d565dfa43a384"
+const lockHash = "cc634788cd121c52659722f0af4f40e78400264386e5d32c5858c78f98b81c6b"
 const cfgName = "OC/config.plist"
 
 type archive struct {
